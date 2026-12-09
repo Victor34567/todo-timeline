@@ -41,6 +41,16 @@ a{color:#64d2ff}
 .eye{opacity:.4;font-size:13px;width:22px;height:22px}
 .eye:hover{opacity:1}
 .lst.hiddencal .lst-name,.lst.hiddencal .sw{opacity:.4}
+.grip{width:12px;color:#66666e;font-size:12px;cursor:grab;touch-action:none;flex:none;opacity:0;text-align:center;user-select:none;-webkit-user-select:none}
+.lmenu{opacity:0;width:22px;height:22px;border-radius:6px;color:var(--muted);font-size:15px;flex:none;line-height:1}
+.lmenu:hover{background:#333;color:#ddd}
+.lst-row:hover .grip,.lst-row:hover .lmenu{opacity:1}
+.lst.ldrag{opacity:.35}
+#ldInd{position:fixed;height:3px;background:#0a84ff;z-index:70;display:none;pointer-events:none;border-radius:2px}
+.arow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px}
+.arow .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a9a9b0}
+.mini.sec{background:#34343a;color:#ddd}
+.arch-h{color:var(--muted)}
 .lst-act{font-size:11px;color:#ff6b61;background:#3a1d1b;border-radius:6px;padding:2px 7px;font-weight:600}
 .mini{background:#0a84ff;color:#fff;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:600}
 .items{padding:1px 0 6px 18px}
@@ -240,6 +250,8 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
   .rz.short::after{display:none}
   .rza{width:18px}
   .it{padding:9px 8px}
+  .grip,.lmenu{opacity:1}
+  .grip{width:20px;font-size:16px}
   .chk::before{inset:-10px}
 }
 </style>
@@ -291,6 +303,7 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
 <button id="fab" title="Neue Aufgabe">+</button>
 <div id="ghost"></div>
 <div id="preview"></div>
+<div id="ldInd"></div>
 <div id="toast"></div>
 <div id="overlay" hidden></div>
 
@@ -354,7 +367,7 @@ const S = {
   start:null, lastSync:null, loading:false, extOK:true, expand:null,
   events:[], evMap:new Map(), evRange:null, evState:"off",
   q:"", starOnly:false, stacks:{}, popCtx:null, lastPointer:"mouse",
-  prefs:{ colors:LS.get("colors",{}), hidden:LS.get("hidden",{}), collapsed:LS.get("collapsed",{}), lastList:LS.get("lastList",null), hideCal:LS.get("hideCal",false) },
+  prefs:{ colors:LS.get("colors",{}), hidden:LS.get("hidden",{}), collapsed:LS.get("collapsed",{}), lastList:LS.get("lastList",null), hideCal:LS.get("hideCal",false), order:LS.get("order",[]), archived:LS.get("archived",{}) },
   schedCache: LS.get("sched",{})
 };
 if (!NDAYS[S.view]) S.view = "week";
@@ -362,7 +375,27 @@ const nDays = () => NDAYS[S.view];
 function resetStart(anchor){ const a = anchor || new Date(); S.start = S.view === "week" ? monday(a) : new Date(a.getFullYear(), a.getMonth(), a.getDate()); }
 resetStart();
 const days = () => [...Array(nDays())].map((_,i) => ymd(addD(S.start,i)));
-const savePrefs = () => { LS.set("colors",S.prefs.colors); LS.set("hidden",S.prefs.hidden); LS.set("collapsed",S.prefs.collapsed); LS.set("lastList",S.prefs.lastList); LS.set("hideCal",S.prefs.hideCal); };
+const saveLocalPrefs = () => { ["colors","hidden","collapsed","lastList","hideCal","order","archived"].forEach(k => LS.set(k, S.prefs[k])); };
+const savePrefs = () => { saveLocalPrefs(); schedulePrefsSync(); };
+/* Reihenfolge, Ausgeblendetes, Farben und Kalender-Sichtbarkeit werden zusätzlich bei Microsoft gespeichert, damit Laptop und Handy gleich aussehen */
+const PREFS_EXT = "com.vici.timeline.prefs", SYNC_KEYS = ["colors","hidden","order","archived"];
+let prefsT = null;
+function schedulePrefsSync(){
+  if (!S.api || !S.api.savePrefs || !S.prefsHome) return;
+  clearTimeout(prefsT);
+  prefsT = setTimeout(() => {
+    prefsT = null;
+    const data = {}; SYNC_KEYS.forEach(k => data[k] = S.prefs[k]);
+    S.api.savePrefs(S.prefsHome, data).catch(e => console.warn("Einstellungen nicht synchronisiert", e));
+  }, 800);
+}
+const isArch = id => !!S.prefs.archived[id];
+const activeLists = () => S.lists.filter(l => !isArch(l.id));
+function sortLists(){
+  const o = S.prefs.order || [];
+  const idx = id => { const i = o.indexOf(id); return i < 0 ? 1e6 : i; };
+  S.lists.sort((a,b) => idx(a.id) - idx(b.id));
+}
 const cacheSched = (id, s) => { if (s) S.schedCache[id] = s; else delete S.schedCache[id]; LS.set("sched", S.schedCache); };
 const listOf = id => S.lists.find(l => l.id === id) || { id, name:"", dc:"#8e8e93" };
 const listColor = id => S.prefs.colors[id] || listOf(id).dc || "#8e8e93";
@@ -391,8 +424,8 @@ function placements(t){
   const p = normPlace(t); return p ? [p] : [];
 }
 const byBlock = (a,b) => a.date !== b.date ? (a.date < b.date ? -1 : 1) : ((a.allday ? "" : a.start||"") < (b.allday ? "" : b.start||"") ? -1 : 1);
-const visibleOnCal = t => !S.prefs.hidden[t.listId] && S.lists.some(l => l.id === t.listId);
-const overdueTasks = () => [...S.tasks.values()].filter(t => !t.done && !t.tmp && t.due && t.due < todayY() && S.lists.some(l => l.id === t.listId));
+const visibleOnCal = t => !S.prefs.hidden[t.listId] && !isArch(t.listId) && S.lists.some(l => l.id === t.listId);
+const overdueTasks = () => [...S.tasks.values()].filter(t => !t.done && !t.tmp && t.due && t.due < todayY() && !isArch(t.listId) && S.lists.some(l => l.id === t.listId));
 const showEvents = () => S.evState === "ok" && !S.prefs.hideCal;
 
 /* ================= Filter ================= */
@@ -568,6 +601,23 @@ const MS = {
     return t;
   },
   async remove(t){ await g("DELETE", tUrl(t)); },
+  async renameList(id, name){ await g("PATCH", `/me/todo/lists/${enc(id)}`, { displayName:name }); },
+  async loadPrefs(listId){
+    for (const xid of [PREFS_EXT, "Microsoft.OutlookServices.OpenTypeExtension." + PREFS_EXT]){
+      try { const e = await g("GET", `/me/todo/lists/${enc(listId)}/extensions/${xid}`); try { return JSON.parse(e.data || "null"); } catch(_){ return null; } }
+      catch(err){ if (err.status !== 404 && err.status !== 400) throw err; }
+    }
+    return null;
+  },
+  async savePrefs(listId, data){
+    const url = `/me/todo/lists/${enc(listId)}/extensions`;
+    const body = { "@odata.type":"microsoft.graph.openTypeExtension", extensionName:PREFS_EXT, data:JSON.stringify(data) };
+    for (const xid of [PREFS_EXT, "Microsoft.OutlookServices.OpenTypeExtension." + PREFS_EXT]){
+      try { await g("PATCH", `${url}/${xid}`, body); return; }
+      catch(e){ if (e.status !== 404 && e.status !== 400) throw e; }
+    }
+    await g("POST", url, body);
+  },
   async steps(t){ return (await gAll(`${tUrl(t)}/checklistItems`)).map(stepFromGraph); },
   async stepPatch(t, sid, body){ await g("PATCH", `${tUrl(t)}/checklistItems/${enc(sid)}`, body); },
   async stepAdd(t, title, done){ const body = { displayName:title }; if (done) body.isChecked = true; return stepFromGraph(await g("POST", `${tUrl(t)}/checklistItems`, body)); },
@@ -621,6 +671,7 @@ function makeDemo(){
     T("l6","Milch"), T("l6","Kaffee"), T("l6","Spülmittel")
   ];
   const db = new Map(tasks.map(t => [t.id, t]));
+  let demoPrefs = null;
   const wait = (ms = 120) => new Promise(r => setTimeout(r, ms));
   return {
     demo:true,
@@ -638,6 +689,9 @@ function makeDemo(){
     async stepPatch(t, sid, body){ await wait(); const x = db.get(t.id); const s = x && x.steps.find(s => s.id === sid); if (s && "isChecked" in body) s.done = body.isChecked; },
     async stepAdd(t, title, done){ await wait(); const x = db.get(t.id); const s = { id:"s"+rid(), title, done:!!done }; if (x) x.steps.push(s); return clone(s); },
     async stepDel(t, sid){ await wait(); const x = db.get(t.id); if (x) x.steps = x.steps.filter(s => s.id !== sid); },
+    async renameList(id, name){ await wait(); const l = lists.find(l => l.id === id); if (l) l.name = name; },
+    async loadPrefs(){ return demoPrefs ? clone(demoPrefs) : null; },
+    async savePrefs(_, data){ demoPrefs = clone(data); },
     async events(fromY, toY){
       await wait(); const out = [];
       for (let d = fromY; d < toY; d = addY(d,1)){
@@ -718,7 +772,7 @@ function renderSidebar(){
   const today = todayY(), fa = filterActive();
   const open = [...S.tasks.values()].filter(t => !t.done && (!fa || matches(t)));
   let html = "";
-  const late = open.filter(t => t.due && t.due < today && S.lists.some(l => l.id === t.listId)).sort(sortSide);
+  const late = open.filter(t => t.due && t.due < today && !isArch(t.listId) && S.lists.some(l => l.id === t.listId)).sort(sortSide);
   if (late.length){
     const col = !fa && !!S.prefs.collapsed.__late;
     html += `<div class="lst${col ? " collapsed" : ""}"><div class="lst-row" data-collapse="__late">
@@ -727,16 +781,18 @@ function renderSidebar(){
       <div class="items">${late.map(t => itemHtml(t)).join("")}</div></div>`;
   }
   let shown = 0;
-  S.lists.forEach(l => {
+  activeLists().forEach(l => {
     const ts = open.filter(t => t.listId === l.id).sort(sortSide);
     if (fa && !ts.length) return;
     shown += ts.length;
     const col = !fa && !!S.prefs.collapsed[l.id], hid = !!S.prefs.hidden[l.id];
-    html += `<div class="lst${col ? " collapsed" : ""}${hid ? " hiddencal" : ""}">
+    html += `<div class="lst${col ? " collapsed" : ""}${hid ? " hiddencal" : ""}" data-lid="${esc(l.id)}">
       <div class="lst-row" data-collapse="${esc(l.id)}">
+        ${fa ? "" : `<span class="grip" data-lgrip="${esc(l.id)}" title="Ziehen zum Sortieren">⠿</span>`}
         <span class="caret">▼</span>
         <span class="sw" data-color="${esc(l.id)}" style="--c:${listColor(l.id)}" title="Farbe ändern"></span>
         <span class="lst-name">${esc(l.name)}</span><span class="cnt">${ts.length}</span>
+        <button class="lmenu" data-lmenu="${esc(l.id)}" title="Liste bearbeiten">⋯</button>
         <button class="eye" data-eye="${esc(l.id)}" title="${hid ? "Im Kalender zeigen" : "Im Kalender ausblenden"}">${hid ? "◌" : "◉"}</button>
       </div>
       <div class="items">${ts.map(t => itemHtml(t)).join("")}
@@ -744,6 +800,13 @@ function renderSidebar(){
       </div></div>`;
   });
   if (fa && !shown && !late.length) html += `<div class="nores">Keine Treffer.</div>`;
+  const arch = S.lists.filter(l => isArch(l.id));
+  if (arch.length && !fa){
+    const col = S.prefs.collapsed.__arch !== false;
+    html += `<div class="sb-sep"></div><div class="lst${col ? " collapsed" : ""}"><div class="lst-row" data-collapse="__arch">
+      <span class="caret">▼</span><span class="lst-name arch-h">Ausgeblendet</span><span class="cnt">${arch.length}</span></div>
+      <div class="items">${arch.map(l => `<div class="arow"><span class="sw" style="--c:${listColor(l.id)};opacity:.5"></span><span class="t">${esc(l.name)}</span><span class="cnt">${[...S.tasks.values()].filter(t => t.listId === l.id && !t.done).length}</span><button class="mini sec" data-unarch="${esc(l.id)}">Einblenden</button></div>`).join("")}</div></div>`;
+  }
   if (S.api && !fa) html += calRowHtml();
   const box = $("#lists"), st = box.scrollTop;
   const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.add;
@@ -1080,7 +1143,14 @@ async function reload(){
     const lists = (await S.api.lists()).filter(l => l.wk !== "flaggedEmails");
     lists.forEach((l,i) => l.dc = defaultColor(l, i));
     const all = await Promise.all(lists.map(l => S.api.tasks(l.id)));
-    S.lists = lists;
+    S.prefsHome = (lists.find(l => l.wk === "defaultList") || lists[0] || {}).id || null;
+    if (S.api.loadPrefs && S.prefsHome && !prefsT){
+      try {
+        const r = await S.api.loadPrefs(S.prefsHome);
+        if (r && typeof r === "object"){ SYNC_KEYS.forEach(k => { if (r[k] && typeof r[k] === "object") S.prefs[k] = r[k]; }); saveLocalPrefs(); }
+      } catch(e){ console.warn("Einstellungen nicht geladen", e); }
+    }
+    S.lists = lists; sortLists();
     const m = new Map();
     all.flat().forEach(t => {
       const old = S.tasks.get(t.id);
@@ -1117,6 +1187,7 @@ async function loadEvents(force){
 let popEl = null;
 function flushTitle(){
   if (popEl && S.popCtx && S.popCtx.type === "task"){ const i = popEl.querySelector("#pTitle"); if (i) renameTask(S.popCtx.id, i.value); }
+  if (popEl && S.popCtx && S.popCtx.type === "list"){ const i = popEl.querySelector("#lName"); if (i) renameList(S.popCtx.id, i.value); }
 }
 function closePop(){ flushTitle(); if (popEl){ popEl.remove(); popEl = null; } S.popCtx = null; }
 function hideToast(){ $("#toast").style.display = "none"; }
@@ -1236,6 +1307,7 @@ function refreshPop(focusAdd){
     if (focusAdd){ const a = popEl.querySelector(".sadd"); if (a) a.focus(); }
   } else if (c.type === "stack"){ if (S.stacks[c.key]) openStack(c.key, c.x, c.y); else closePop(); }
   else if (c.type === "late"){ if (overdueTasks().length) openLate(c.x, c.y); else closePop(); }
+  else if (c.type === "list"){ const act = document.activeElement; if (!(act && act.id === "lName")) openListMenu(c.id, c.x, c.y); }
 }
 function openEvent(id, x, y){
   const ev = S.evMap.get(id); if (!ev) return;
@@ -1283,17 +1355,18 @@ function openLate(x, y){
   };
 }
 function defaultListId(){
-  if (S.prefs.lastList && S.lists.some(l => l.id === S.prefs.lastList)) return S.prefs.lastList;
-  const d = S.lists.find(l => l.wk === "defaultList"); return d ? d.id : (S.lists[0] && S.lists[0].id);
+  const act = activeLists();
+  if (S.prefs.lastList && act.some(l => l.id === S.prefs.lastList)) return S.prefs.lastList;
+  const d = act.find(l => l.wk === "defaultList"); return d ? d.id : ((act[0] || S.lists[0] || {}).id);
 }
 function openQuickAdd(date, min, x, y){
-  if (!S.lists.length) return;
+  if (!activeLists().length) return;
   const lid = defaultListId();
   const label = min == null ? `${fmtDay(date)} · ganztägig` : `${fmtDay(date)} · ${toHM(min)}–${toHM(Math.min(1440, min + 30))}`;
   const el = showPop(`<h4>Neue Aufgabe · ${esc(label)}</h4>
     <input id="qTitle" placeholder="Titel" autocomplete="off">
     <div style="height:8px"></div>
-    <select id="qList">${S.lists.map(l => `<option value="${esc(l.id)}"${l.id === lid ? " selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
+    <select id="qList">${activeLists().map(l => `<option value="${esc(l.id)}"${l.id === lid ? " selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
     <div class="btns"><button id="qOk" class="primary">Anlegen</button></div>`, x, y, "pq");
   S.popCtx = { type:"quick" };
   const inp = el.querySelector("#qTitle"), sel = el.querySelector("#qList");
@@ -1305,6 +1378,63 @@ function openQuickAdd(date, min, x, y){
   inp.addEventListener("keydown", e => { if (e.key === "Enter") go(); if (e.key === "Escape") closePop(); });
   el.querySelector("#qOk").addEventListener("click", go);
   setTimeout(() => inp.focus(), 0);
+}
+function renameList(id, name){
+  const l = S.lists.find(l => l.id === id); name = (name || "").trim();
+  if (!l || !name || name === l.name) return;
+  const prev = l.name; l.name = name; renderSidebar();
+  pushUndo("Liste umbenannt", () => renameList(id, prev));
+  Promise.resolve().then(() => S.api.renameList(id, name)).then(() => setStatus("ok"),
+    e => { l.name = prev; renderSidebar(); toast("Umbenennen fehlgeschlagen: " + e.message); });
+}
+function moveList(id, dir){
+  const act = activeLists().map(l => l.id), i = act.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= act.length) return;
+  [act[i], act[j]] = [act[j], act[i]];
+  setOrder(act);
+}
+function setOrder(activeIds){
+  const prev = S.lists.map(l => l.id);
+  S.prefs.order = [...activeIds, ...S.lists.filter(l => isArch(l.id)).map(l => l.id)];
+  sortLists(); savePrefs(); renderSidebar(); refreshPop();
+  pushUndo("Reihenfolge geändert", () => { S.prefs.order = prev; sortLists(); savePrefs(); renderSidebar(); });
+}
+function setArchived(id, on){
+  if (on) S.prefs.archived[id] = true; else delete S.prefs.archived[id];
+  sortLists(); savePrefs(); closePop(); render();
+  const l = S.lists.find(l => l.id === id);
+  pushUndo(on ? `„${l ? l.name : "Liste"}“ ausgeblendet` : `„${l ? l.name : "Liste"}“ eingeblendet`, () => {
+    if (on) delete S.prefs.archived[id]; else S.prefs.archived[id] = true; savePrefs(); render();
+  }, true);
+}
+function openListMenu(id, x, y){
+  const l = S.lists.find(l => l.id === id); if (!l) return;
+  const cur = listColor(id), act = activeLists(), i = act.findIndex(a => a.id === id);
+  const el = showPop(`<div class="ph"><span class="sw" style="--c:${cur}"></span><span>Liste bearbeiten</span><span class="sp"></span><button class="px" data-pa="close">✕</button></div>
+    ${l.wk === "defaultList" ? `<div class="evt">${esc(l.name)}</div><div class="hint">Die Standardliste lässt sich in To Do nicht umbenennen.</div>` : `<input id="lName" value="${esc(l.name)}">`}
+    <div class="psub">Farbe</div>
+    <div class="pal">${PALETTE.map(c => `<button style="background:${c}" data-lc="${c}" class="${c === cur ? "sel" : ""}"></button>`).join("")}</div>
+    <div class="btns">
+      <button data-la="up"${i <= 0 ? " disabled style=\"opacity:.4\"" : ""}>↑ Nach oben</button>
+      <button data-la="down"${i >= act.length - 1 ? " disabled style=\"opacity:.4\"" : ""}>↓ Nach unten</button>
+      <button data-la="arch">Ausblenden</button>
+    </div>
+    <div class="hint" style="margin-top:10px">Ausgeblendete Listen landen unten unter „Ausgeblendet“ und verschwinden aus dem Kalender. In To Do bleiben sie unverändert.</div>`, x, y, "plm");
+  S.popCtx = { type:"list", id, x, y };
+  const inp = el.querySelector("#lName");
+  if (inp){
+    inp.addEventListener("keydown", e => { if (e.key === "Enter"){ renameList(id, inp.value); inp.blur(); } if (e.key === "Escape") closePop(); });
+    inp.addEventListener("blur", () => renameList(id, inp.value));
+  }
+  el.onclick = e => {
+    const tg = e.target;
+    if (tg.closest("[data-pa=close]")) return closePop();
+    const c = tg.closest("[data-lc]"); if (c){ S.prefs.colors[id] = c.dataset.lc; savePrefs(); render(); openListMenu(id, x, y); return; }
+    const a = tg.closest("[data-la]"); if (!a || a.disabled) return;
+    if (a.dataset.la === "up") moveList(id, -1);
+    if (a.dataset.la === "down") moveList(id, 1);
+    if (a.dataset.la === "arch") setArchived(id, true);
+  };
 }
 function openPalette(listId, x, y){
   const cur = listColor(listId);
@@ -1450,6 +1580,8 @@ document.addEventListener("pointerdown", e => {
   if (popEl && !inPop && !tgt.closest("#lateBtn")){ closePop(); closedPop = true; }
   if (S.lastPointer === "mouse" && e.button !== 0) return;
   if (tgt.closest("#overlay,#toast,#fab")) return;
+  const lg = !inPop && tgt.closest("[data-lgrip]");
+  if (lg){ e.preventDefault(); ld = { id:lg.dataset.lgrip, x0:e.clientX, y0:e.clientY, started:false }; return; }
   swipe = (S.lastPointer !== "mouse" && tgt.closest("#cal") && !tgt.closest(".rz,.rza")) ? { x0:e.clientX, y0:e.clientY, t0:Date.now() } : null;
   if (inPop){
     const row = tgt.closest("[data-tid]");
@@ -1488,7 +1620,43 @@ document.addEventListener("pointerdown", e => {
   else if (tgt.closest("#allday")) press = { x0:e.clientX, y0:e.clientY, zone:"allday" };
 });
 
+let ld = null, suppressClick = false;
+function ldTarget(y){
+  const rows = [...$$("#lists .lst[data-lid]")];
+  for (let i = 0; i < rows.length; i++){
+    const h = rows[i].querySelector(".lst-row").getBoundingClientRect();
+    if (y < h.top + h.height/2) return { index:i, y:h.top - 1 };
+  }
+  const last = rows[rows.length - 1];
+  return { index:rows.length, y:last ? last.getBoundingClientRect().bottom : 0 };
+}
+function ldMove(e){
+  if (!ld.started){
+    if (Math.hypot(e.clientX - ld.x0, e.clientY - ld.y0) < 4) return;
+    ld.started = true; document.body.classList.add("dragging");
+    const row = $(`#lists .lst[data-lid="${CSS.escape(ld.id)}"]`); if (row) row.classList.add("ldrag");
+  }
+  const box = $("#lists"), br = box.getBoundingClientRect();
+  if (e.clientY < br.top + 30) box.scrollTop -= 10; else if (e.clientY > br.bottom - 30) box.scrollTop += 10;
+  ld.tg = ldTarget(e.clientY);
+  Object.assign($("#ldInd").style, { display:"block", left:(br.left + 10) + "px", width:(br.width - 20) + "px", top:(ld.tg.y - 1) + "px" });
+}
+function ldEnd(apply){
+  const d = ld; ld = null;
+  $("#ldInd").style.display = "none"; document.body.classList.remove("dragging");
+  if (!d || !d.started){ return; }
+  suppressClick = true; setTimeout(() => suppressClick = false, 50);
+  if (!apply || !d.tg){ renderSidebar(); return; }
+  const ids = [...$$("#lists .lst[data-lid]")].map(r => r.dataset.lid);
+  const from = ids.indexOf(d.id); if (from < 0){ renderSidebar(); return; }
+  let to = d.tg.index; ids.splice(from, 1); if (to > from) to--;
+  ids.splice(to, 0, d.id);
+  const act = activeLists().map(l => l.id);
+  if (ids.length !== act.length || same(ids, act)){ renderSidebar(); return; }
+  setOrder(ids);
+}
 window.addEventListener("pointermove", e => {
+  if (ld){ ldMove(e); return; }
   if (rs){
     if (rs.kind === "allday"){
       const di = dayIdxAt(e.clientX); if (di < 0) return;
@@ -1518,6 +1686,7 @@ window.addEventListener("pointermove", e => {
 });
 
 window.addEventListener("pointerup", e => {
+  if (ld){ ldEnd(true); return; }
   if (rs){
     const r = rs; rs = null;
     const nd = r.t.due, ns = r.t.sched;
@@ -1549,15 +1718,20 @@ window.addEventListener("pointerup", e => {
   applyDrop(d, d.tg);
 });
 window.addEventListener("pointercancel", () => {
+  if (ld) ldEnd(false);
   if (drag){ clearTimeout(drag.timer); if (drag.el) drag.el.classList.remove("lifted"); if (drag.started){ endDrag(); render(); } drag = null; }
   if (rs){ rs.t.due = rs.due0; rs.t.sched = rs.orig; rs = null; render(); }
   press = null; swipe = null; evPress = null;
 });
-document.addEventListener("touchmove", e => { if ((drag && drag.armed && drag.pointerType !== "mouse") || rs) e.preventDefault(); }, { passive:false });
+document.addEventListener("touchmove", e => { if ((drag && drag.armed && drag.pointerType !== "mouse") || rs || ld) e.preventDefault(); }, { passive:false });
 document.addEventListener("contextmenu", e => { if (e.target.closest("[data-tid],[data-ev],.rz,.rza")) e.preventDefault(); });
 
 document.addEventListener("click", e => {
   const tg = e.target;
+  if (suppressClick){ suppressClick = false; return; }
+  const lm = tg.closest("[data-lmenu]"); if (lm){ e.stopPropagation(); const r = lm.getBoundingClientRect(); openListMenu(lm.dataset.lmenu, r.left - 200, r.bottom + 6); return; }
+  const ua = tg.closest("[data-unarch]"); if (ua){ e.stopPropagation(); setArchived(ua.dataset.unarch, false); return; }
+  if (tg.closest("[data-lgrip]")) return;
   const c = tg.closest("[data-chk]"); if (c){ e.stopPropagation(); toggleDone(c.dataset.chk); return; }
   const bc = tg.closest("[data-bchk]"); if (bc){ e.stopPropagation(); const [tid, bid] = bc.dataset.bchk.split("|"); toggleBlockDone(tid, bid); return; }
   const stk = tg.closest("[data-stack]"); if (stk){ e.stopPropagation(); const r = stk.getBoundingClientRect(); openStack(stk.dataset.stack, r.left, r.bottom + 6); return; }
@@ -1567,7 +1741,10 @@ document.addEventListener("click", e => {
   const sw = tg.closest("[data-color]"); if (sw){ e.stopPropagation(); const r = sw.getBoundingClientRect(); openPalette(sw.dataset.color, r.left, r.bottom + 6); return; }
   const eye = tg.closest("[data-eye]"); if (eye){ e.stopPropagation(); const id = eye.dataset.eye; if (S.prefs.hidden[id]) delete S.prefs.hidden[id]; else S.prefs.hidden[id] = true; savePrefs(); render(); return; }
   const col = tg.closest("[data-collapse]");
-  if (col && !tg.closest("[data-tid]") && !filterActive()){ const id = col.dataset.collapse; S.prefs.collapsed[id] = !S.prefs.collapsed[id]; savePrefs(); renderSidebar(); }
+  if (col && !tg.closest("[data-tid]") && !filterActive()){
+    const id = col.dataset.collapse, cur = id === "__arch" ? S.prefs.collapsed.__arch !== false : !!S.prefs.collapsed[id];
+    S.prefs.collapsed[id] = !cur; saveLocalPrefs(); renderSidebar();
+  }
 });
 document.addEventListener("keydown", e => {
   const a = e.target.closest && e.target.closest("[data-add]");
