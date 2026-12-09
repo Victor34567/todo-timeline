@@ -217,6 +217,41 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
 .btn{background:#0a84ff;color:#fff;border-radius:9px;padding:9px 14px;font-weight:600}
 .btn.sec{background:#34343a;color:#eee}
 
+/* ---------- Monat ---------- */
+#month{flex:1;display:none;min-height:0;touch-action:pan-y}
+#app.vmonth #cal{display:none}
+#app.vmonth #month{display:flex}
+#mgridWrap{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+#mhead{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-bottom:1px solid var(--line)}
+#mhead div{text-align:center;padding:9px 0;color:var(--muted);font-size:12px}
+#mgrid{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(6,minmax(0,1fr));min-height:0}
+.mcell{border-right:1px solid var(--line2);border-bottom:1px solid var(--line2);padding:4px 4px 3px;overflow:hidden;cursor:pointer;min-height:0;display:flex;flex-direction:column}
+.mcell:hover{background:#ffffff07}
+.mcell.wk{background:#ffffff03}
+.mnum{font-size:12px;color:#cfcfd4;margin-bottom:3px;flex:none}
+.mnum b{display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:11px;font-weight:600}
+.mcell.other .mnum{color:#55555c}
+.mcell.past .mnum{color:#77777e}
+.mcell.today .mnum b{background:var(--red);color:#fff}
+.mitems{flex:1;display:flex;flex-direction:column;gap:2px;min-height:0;overflow:hidden}
+.mi{height:18px;line-height:18px;font-size:11px;border-radius:4px;padding:0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;
+  background:color-mix(in srgb,var(--c) 22%,#1d1d20);border-left:2px solid var(--c);font-weight:600}
+.mi b{font-weight:500;color:#b8b8c0}
+.mi.dl{background:color-mix(in srgb,var(--c) 10%,#1b1b1d);border:1px solid var(--c);color:#fff}
+.mi.tm{background:transparent;font-weight:500;color:#d4d4d9}
+.mi.ev{background:#26262a;border-left-color:#74747c;color:#a9a9b0;font-weight:400}
+.mi.done{opacity:.4;text-decoration:line-through}
+.mmore{font-size:10px;color:var(--muted);padding-left:4px;flex:none}
+#mside{width:300px;flex:none;border-left:1px solid var(--line);overflow:auto;padding:14px 10px}
+#mside h3{margin:0 0 10px 6px;font-size:14px}
+.dlrow{display:flex;gap:9px;padding:8px 6px;border-radius:9px;cursor:pointer}
+.dlrow:hover{background:var(--hover)}
+.dlrow .sw{margin-top:3px}
+.dlrow .t{font-weight:600}
+.dlrow .sub{font-size:11px;color:var(--muted);margin-top:2px;line-height:1.5}
+.dlrow .lt{color:var(--red)}
+.warn2{color:#ff9f0a}
+
 /* ---------- Tablet & Handy ---------- */
 @media (max-width:820px){
   :root{--gut:40px;--H:56px}
@@ -242,7 +277,18 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
   .adlabel{font-size:9px;padding-right:3px}
   #allday{max-height:118px}
   .dh{font-size:13px}
+  #month{flex-direction:column;overflow:auto}
+  #mgridWrap{flex:none}
+  #mgrid{flex:none;height:56vh}
+  .mcell{padding:3px 2px}
+  .mi{height:5px;padding:0;font-size:0;border-left-width:0;border-radius:3px;background:var(--c)}
+  .mi.dl{height:7px;border-width:0;background:var(--c);box-shadow:0 0 0 1px #fff8}
+  .mi.ev{background:#5a5a60}
+  .mi.tm{background:color-mix(in srgb,var(--c) 55%,transparent)}
+  .mmore{font-size:9px;padding-left:1px}
+  #mside{width:auto;border-left:0;border-top:1px solid var(--line);overflow:visible;padding-bottom:90px}
 }
+@media (max-width:400px){ #help{display:none} }
 @media (pointer:coarse){
   .rz{height:18px}
   .rz::after{content:"";position:absolute;right:6px;bottom:4px;width:18px;height:4px;border-radius:2px;background:#ffffff59}
@@ -285,6 +331,7 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
           <button data-v="day"><span class="lg">Tag</span><span class="sm">1</span></button>
           <button data-v="3"><span class="lg">3 Tage</span><span class="sm">3</span></button>
           <button data-v="week"><span class="lg">Woche</span><span class="sm">7</span></button>
+          <button data-v="month"><span class="lg">Monat</span><span class="sm">M</span></button>
         </div>
         <button class="ib" id="prev" title="Zurück (←)">‹</button>
         <button class="ib solid" id="today" title="Heute (T)">Heute</button>
@@ -298,6 +345,7 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
       <div id="allday" class="row7"></div>
       <div id="scroller"><div id="grid"></div></div>
     </div>
+    <div id="month"><div id="mgridWrap"><div id="mhead"></div><div id="mgrid"></div></div><aside id="mside"></aside></div>
   </main>
 </div>
 <button id="fab" title="Neue Aufgabe">+</button>
@@ -360,7 +408,7 @@ function defaultColor(l, idx){
 }
 
 /* ================= State ================= */
-const NDAYS = { day:1, "3":3, week:7 };
+const NDAYS = { day:1, "3":3, week:7, month:7 };
 const S = {
   api:null, lists:[], tasks:new Map(), pending:new Set(), chains:{},
   view: LS.get("view", null) || (innerWidth < 560 ? "day" : innerWidth < 1000 ? "3" : "week"),
@@ -371,6 +419,10 @@ const S = {
   schedCache: LS.get("sched",{})
 };
 if (!NDAYS[S.view]) S.view = "week";
+S.mStart = (() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); })();
+S.prevView = LS.get("prevView", null);
+const isMonth = () => S.view === "month";
+function monthDays(){ const g0 = monday(S.mStart); return [...Array(42)].map((_,i) => ymd(addD(g0, i))); }
 const nDays = () => NDAYS[S.view];
 function resetStart(anchor){ const a = anchor || new Date(); S.start = S.view === "week" ? monday(a) : new Date(a.getFullYear(), a.getMonth(), a.getDate()); }
 resetStart();
@@ -724,7 +776,7 @@ function render(){ renderTop(); renderSidebar(); renderCal(); }
 function renderTop(){
   const ds = days(), d0 = pd(ds[0]), dl = pd(ds[ds.length-1]);
   const m = d0.getMonth() === dl.getMonth() ? MONTHS[d0.getMonth()] : `${MONTHS[d0.getMonth()].slice(0,3)} – ${MONTHS[dl.getMonth()].slice(0,3)}`;
-  $("#title").innerHTML = `${m} <span>${dl.getFullYear()}</span>`;
+  $("#title").innerHTML = isMonth() ? `${MONTHS[S.mStart.getMonth()]} <span>${S.mStart.getFullYear()}</span>` : `${m} <span>${dl.getFullYear()}</span>`;
   $("#demoBadge").hidden = !(S.api && S.api.demo);
   $$("#viewSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
   const late = overdueTasks().length, lb = $("#lateBtn");
@@ -826,6 +878,8 @@ function renderSidebar(){
 
 /* ---- Calendar ---- */
 function renderCal(){
+  $("#app").classList.toggle("vmonth", isMonth());
+  if (isMonth()){ renderMonth(); return; }
   const ds = days(), n = ds.length, today = todayY();
   $("#cal").style.setProperty("--n", n);
   $("#dayhead").innerHTML = `<div class="kw"><span>KW ${isoWeek(pd(ds[0]))}</span></div>` + ds.map(d => {
@@ -980,6 +1034,72 @@ function blockHtml(it, colW, HH, fa){
   return `<div class="blk${t.done ? " done" : ""}${t.tmp ? " tmp" : ""}${cls}${dim}" data-tid="${esc(t.id)}" data-kind="task" data-origin="timed" style="--c:${c};${geo}" title="${esc(t.title)}">
     <div class="r1"><span class="chk" data-chk="${esc(t.id)}"></span><span class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</span></div>
     ${showTm ? `<div class="tm">${tm}${stp}</div>` : ""}${stk}<span class="${rzc}" data-rz="${esc(t.id)}"></span></div>`;
+}
+
+/* ---- Monat ---- */
+function renderMonth(){
+  const ds = monthDays(), today = todayY(), mm = S.mStart.getMonth(), fa = filterActive();
+  const first = ds[0], last = ds[41], by = {};
+  ds.forEach(d => by[d] = []);
+  S.tasks.forEach(t => {
+    if (!visibleOnCal(t)) return;
+    placements(t).forEach(p => {
+      if (p.kind === "deadline"){ if (by[p.from]) by[p.from].push({ pri:0, t, kind:"dl" }); return; }
+      if (p.kind === "allday"){
+        for (let d = p.from < first ? first : p.from; d <= p.to && d <= last; d = addY(d,1)) by[d] && by[d].push({ pri:p.b ? 2 : 1, t, b:p.b, kind:"ad" });
+        return;
+      }
+      if (p.kind === "timed" && by[p.date]) by[p.date].push({ pri:p.b ? 3 : 2, t, b:p.b, kind:"tm", s:p.s });
+    });
+  });
+  if (showEvents()) S.events.forEach(ev => {
+    if (ev.allDay){ for (let d = ev.from < first ? first : ev.from; d <= ev.to && d <= last; d = addY(d,1)) by[d] && by[d].push({ pri:4, ev, kind:"ev" }); }
+    else { const d = ymd(ev.start); if (by[d]) by[d].push({ pri:5, ev, kind:"ev", s:ev.start.getHours()*60 + ev.start.getMinutes() }); }
+  });
+  const mi = it => {
+    if (it.kind === "ev"){
+      return `<div class="mi ev${fa && !evMatches(it.ev) ? " dim" : ""}" data-mev="${esc(it.ev.id)}" title="${esc(it.ev.title)}">${it.s != null ? `<b>${toHM(it.s)}</b> ` : ""}${esc(it.ev.title)}</div>`;
+    }
+    const t = it.t, c = listColor(t.listId), dim = fa && !matches(t) ? " dim" : "";
+    const done = (t.done || (it.b && it.b.done)) ? " done" : "";
+    if (it.kind === "dl") return `<div class="mi dl${done}${dim}" data-mtid="${esc(t.id)}" style="--c:${c}" title="Abgabe: ${esc(t.title)}">⚑ ${esc(t.title)}</div>`;
+    if (it.kind === "tm") return `<div class="mi tm${done}${dim}" data-mtid="${esc(t.id)}" style="--c:${c}" title="${esc(t.title)}"><b>${toHM(it.s)}</b> ${esc(t.title)}</div>`;
+    return `<div class="mi${it.b ? " tm" : ""}${done}${dim}" data-mtid="${esc(t.id)}" style="--c:${c}" title="${esc(t.title)}">${esc(t.title)}</div>`;
+  };
+  $("#mhead").innerHTML = ["Mo","Di","Mi","Do","Fr","Sa","So"].map(w => `<div>${w}</div>`).join("");
+  $("#mgrid").innerHTML = ds.map(d => {
+    const dd = pd(d), items = by[d].sort((a,b) => a.pri - b.pri || (a.s ?? 0) - (b.s ?? 0));
+    const cls = `${dd.getMonth() !== mm ? " other" : ""}${d === today ? " today" : ""}${d < today ? " past" : ""}${dd.getDay() === 0 || dd.getDay() === 6 ? " wk" : ""}`;
+    return `<div class="mcell${cls}" data-mday="${d}"><div class="mnum"><b>${dd.getDate()}</b></div><div class="mitems">${items.map(mi).join("")}</div></div>`;
+  }).join("");
+  $$("#mgrid .mcell").forEach(cell => {
+    const box = cell.querySelector(".mitems"), items = [...box.children];
+    if (!items.length) return;
+    const ih = items[0].offsetHeight + 2, avail = box.clientHeight;
+    if (items.length * ih <= avail + 2) return;
+    const fit = Math.max(0, Math.floor((avail - 13) / ih));
+    items.slice(fit).forEach(x => x.remove());
+    box.insertAdjacentHTML("beforeend", `<div class="mmore">+${items.length - fit}${isNarrow() ? "" : " mehr"}</div>`);
+  });
+  $("#mside").innerHTML = dlPanelHtml();
+}
+function dlPanelHtml(){
+  const today = todayY(), lim = addY(today, 92);
+  const list = [...S.tasks.values()].filter(t => isDL(t) && !t.done && t.due && t.due <= lim && !isArch(t.listId) && S.lists.some(l => l.id === t.listId) && (!filterActive() || matches(t)))
+    .sort((a,b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0);
+  const rows = list.map(t => {
+    const dd = diffD(today, t.due);
+    const when = dd < 0 ? `seit ${-dd} ${dd === -1 ? "Tag" : "Tagen"} überfällig` : dd === 0 ? "heute" : dd === 1 ? "morgen" : `noch ${dd} Tage`;
+    const bl = t.sched.blocks || [];
+    const mins = bl.filter(b => !b.allday).reduce((a,b) => a + (b.dur || 60), 0), nAll = bl.filter(b => b.allday).length, nDone = bl.filter(b => b.done).length;
+    const plan = bl.length
+      ? `${[mins ? fmtH(mins) : "", nAll ? `${nAll} ${nAll === 1 ? "Tag" : "Tage"}` : ""].filter(Boolean).join(" + ")} geplant${nDone ? ` · ${nDone}/${bl.length} erledigt` : ""}`
+      : `<span class="warn2">noch nichts geplant</span>`;
+    return `<div class="dlrow" data-mtid="${esc(t.id)}" style="--c:${listColor(t.listId)}"><span class="sw"></span><div>
+      <div class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</div>
+      <div class="sub"><span class="${dd < 0 ? "lt" : ""}">⚑ ${fmtDay(t.due)} · ${when}</span><br>${plan}</div></div></div>`;
+  }).join("");
+  return `<h3>Nächste Deadlines</h3>` + (rows || `<div class="hint" style="padding:0 6px">Keine Deadlines in den nächsten 3 Monaten. Im Aufgabenfenster setzt du sie über „⚑ Deadline setzen“.</div>`);
 }
 
 /* ================= Data ops ================= */
@@ -1190,7 +1310,7 @@ async function reload(){
 }
 async function loadEvents(force){
   if (!S.api || !S.api.events) return;
-  const ds = days();
+  const ds = isMonth() ? monthDays() : days();
   if (!force && S.evRange && S.evRange.from <= ds[0] && ds[ds.length-1] < S.evRange.to) return;
   const from = ymd(addD(monday(pd(ds[0])), -7)), to = ymd(addD(monday(pd(ds[ds.length-1])), 14));
   try {
@@ -1598,12 +1718,12 @@ document.addEventListener("pointerdown", e => {
   const tgt = e.target;
   const inPop = !!(popEl && popEl.contains(tgt));
   let closedPop = false;
-  if (popEl && !inPop && !tgt.closest("#lateBtn")){ closePop(); closedPop = true; }
+  if (popEl && !inPop && !tgt.closest("#lateBtn")){ closePop(); closedPop = true; S.popTapClose = Date.now(); }
   if (S.lastPointer === "mouse" && e.button !== 0) return;
   if (tgt.closest("#overlay,#toast,#fab")) return;
   const lg = !inPop && tgt.closest("[data-lgrip]");
   if (lg){ e.preventDefault(); ld = { id:lg.dataset.lgrip, x0:e.clientX, y0:e.clientY, started:false }; return; }
-  swipe = (S.lastPointer !== "mouse" && tgt.closest("#cal") && !tgt.closest(".rz,.rza")) ? { x0:e.clientX, y0:e.clientY, t0:Date.now() } : null;
+  swipe = (S.lastPointer !== "mouse" && tgt.closest("#cal,#mgrid") && !tgt.closest(".rz,.rza")) ? { x0:e.clientX, y0:e.clientY, t0:Date.now() } : null;
   if (inPop){
     const row = tgt.closest("[data-tid]");
     if (row && !tgt.closest(".chk,button,input")) beginDrag(e, row);
@@ -1750,6 +1870,12 @@ document.addEventListener("contextmenu", e => { if (e.target.closest("[data-tid]
 document.addEventListener("click", e => {
   const tg = e.target;
   if (suppressClick){ suppressClick = false; return; }
+  const mt = tg.closest("[data-mtid]");
+  if (mt && !(isNarrow() && mt.closest(".mcell"))){ e.stopPropagation(); openDetails(mt.dataset.mtid, null, e.clientX + 10, e.clientY + 10); return; }
+  const mev = tg.closest("[data-mev]");
+  if (mev && !isNarrow()){ e.stopPropagation(); openEvent(mev.dataset.mev, e.clientX + 10, e.clientY + 10); return; }
+  const mdy = tg.closest("[data-mday]");
+  if (mdy){ if (Date.now() - (S.popTapClose || 0) < 500) return; jumpToDay(mdy.dataset.mday); return; }
   const lm = tg.closest("[data-lmenu]"); if (lm){ e.stopPropagation(); const r = lm.getBoundingClientRect(); openListMenu(lm.dataset.lmenu, r.left - 200, r.bottom + 6); return; }
   const ua = tg.closest("[data-unarch]"); if (ua){ e.stopPropagation(); setArchived(ua.dataset.unarch, false); return; }
   if (tg.closest("[data-lgrip]")) return;
@@ -1785,18 +1911,34 @@ document.addEventListener("keydown", e => {
     case "1": setView("day"); break;
     case "3": setView("3"); break;
     case "7": case "w": case "W": setView("week"); break;
+    case "m": case "M": setView("month"); break;
     case "/": e.preventDefault(); openSearch(); break;
     case "Escape": closePop(); closeSearch(); break;
   }
 });
 
 /* ================= Navigation, Ansicht, Suche ================= */
-function nav(dir){ S.start = addD(S.start, dir * nDays()); closePop(); render(); loadEvents(); }
-function goToday(){ resetStart(new Date()); closePop(); render(); scrollToNow(); loadEvents(); }
+function nav(dir){
+  if (isMonth()) S.mStart = new Date(S.mStart.getFullYear(), S.mStart.getMonth() + dir, 1);
+  else S.start = addD(S.start, dir * nDays());
+  closePop(); render(); loadEvents();
+}
+function goToday(){
+  const n = new Date();
+  if (isMonth()) S.mStart = new Date(n.getFullYear(), n.getMonth(), 1);
+  resetStart(n); closePop(); render(); if (!isMonth()) scrollToNow(); loadEvents();
+}
 function setView(v){
   if (!NDAYS[v] || v === S.view) return;
-  const ds = days(), anchor = ds.includes(todayY()) ? new Date() : pd(ds[0]);
+  let anchor;
+  if (isMonth()){ const n = new Date(); anchor = (n.getFullYear() === S.mStart.getFullYear() && n.getMonth() === S.mStart.getMonth()) ? n : new Date(S.mStart); }
+  else { const ds = days(); anchor = ds.includes(todayY()) ? new Date() : pd(ds[0]); }
+  if (v === "month"){ S.prevView = S.view; LS.set("prevView", S.view); S.mStart = new Date(anchor.getFullYear(), anchor.getMonth(), 1); }
   S.view = v; LS.set("view", v); resetStart(anchor); closePop(); render(); loadEvents();
+}
+function jumpToDay(d){
+  const v = S.prevView && S.prevView !== "month" && NDAYS[S.prevView] ? S.prevView : (isNarrow() ? "day" : "week");
+  S.view = v; LS.set("view", v); resetStart(pd(d)); closePop(); render(); scrollToNow(); loadEvents();
 }
 function scrollToNow(){ const n = new Date(); $("#scroller").scrollTop = Math.max(0, (n.getHours() - 2)*H()); }
 function openSearch(){ $("#app").classList.add("searching"); $("#q").focus(); }
@@ -1818,7 +1960,7 @@ $("#sbClose").onclick = () => $("#app").classList.add("nosb");
 $("#sbBackdrop").onclick = () => $("#app").classList.add("nosb");
 $$("#viewSeg button").forEach(b => b.onclick = () => setView(b.dataset.v));
 $("#lateBtn").onclick = () => { if (S.popCtx && S.popCtx.type === "late") return closePop(); const r = $("#lateBtn").getBoundingClientRect(); openLate(r.left, r.bottom + 6); };
-$("#fab").onclick = () => { const ds = days(), t = todayY(); openQuickAdd(ds.includes(t) ? t : ds[0], null, innerWidth/2, innerHeight); };
+$("#fab").onclick = () => { const ds = days(), t = todayY(); openQuickAdd(isMonth() || ds.includes(t) ? t : ds[0], null, innerWidth/2, innerHeight); };
 let resizeT;
 window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (!drag && !rs) renderCal(); }, 120); });
 async function calConnect(){
@@ -1905,6 +2047,12 @@ function showHelp(){
       <li>Sonst liegen sie versetzt übereinander, sodass jeder Titel lesbar bleibt. Die später startende liegt oben.</li>
       <li>Starten mehrere fast zur selben Zeit, werden sie zu einem Stapel mit „+1“ oder „+2“. Tippen darauf zeigt alle, von dort kannst du sie auch rausziehen.</li>
       <li>In der Tagesansicht ist am meisten Platz, dort stehen fast immer alle nebeneinander.</li>
+    </ul>
+    <h3>Monatsansicht</h3>
+    <ul>
+      <li>Der Tab „Monat“ zeigt Deadlines ⚑, ganztägige Aufgaben, Aufgaben mit Uhrzeit und Termine für den ganzen Monat. Ändern kannst du dort nichts, er ist nur zum Überblick da.</li>
+      <li>Klick auf einen Tag springt in deine normale Ansicht genau zu diesem Tag. Klick auf eine Aufgabe öffnet ihre Details.</li>
+      <li>Rechts, am Handy darunter, stehen alle Deadlines der nächsten 3 Monate mit Restzeit und schon geplanten Stunden.</li>
     </ul>
     <h3>Outlook-Termine</h3>
     <ul><li>Grau gestreift und nur lesbar. Ein- und ausblenden über das Auge bei „Outlook-Kalender“ in der Seitenleiste.</li></ul>
