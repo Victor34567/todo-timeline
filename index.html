@@ -448,7 +448,12 @@ function sortLists(){
   const idx = id => { const i = o.indexOf(id); return i < 0 ? 1e6 : i; };
   S.lists.sort((a,b) => idx(a.id) - idx(b.id));
 }
-const cacheSched = (id, s) => { if (s) S.schedCache[id] = s; else delete S.schedCache[id]; LS.set("sched", S.schedCache); };
+/* lokales Sicherheitsnetz für Uhrzeiten: Zeitplan + zugehöriges Datum */
+const cacheSched = (id, s, due) => { if (s) S.schedCache[id] = { s:clone(s), due:due === undefined ? null : due }; else delete S.schedCache[id]; LS.set("sched", S.schedCache); };
+const cacheGet = id => { const c = S.schedCache[id]; if (!c) return null; return (c.s !== undefined && "due" in c) ? c : { s:c, due:undefined }; };
+const EXT_FULL = "Microsoft.OutlookServices.OpenTypeExtension." + EXT;
+const XF = `extensions($filter=id eq '${EXT_FULL}')`;
+const isOurExt = x => x.extensionName === EXT || String(x.id || "").endsWith("." + EXT) || x.id === EXT;
 const listOf = id => S.lists.find(l => l.id === id) || { id, name:"", dc:"#8e8e93" };
 const listColor = id => S.prefs.colors[id] || listOf(id).dc || "#8e8e93";
 
@@ -574,7 +579,7 @@ function normBlock(b){
   return { id:String(b.i || b.id || rid()), date, allday, start: allday ? null : start, dur: Number(b.m || b.dur) || 60, done: !!(b.x || b.done) };
 }
 function readExt(t){
-  const e = (t.extensions||[]).find(x => x.extensionName === EXT || String(x.id||"").endsWith(EXT));
+  const e = (t.extensions||[]).find(isOurExt);
   if (!e) return null;
   if (e.mode === "timed" && e.start) return { mode:"timed", start:e.start, dur:Number(e.dur)||30 };
   if (e.mode === "allday" && e.from) return { mode:"allday", from:e.from };
@@ -597,8 +602,9 @@ const stepFromGraph = c => ({ id:c.id, title:c.displayName || "", done:!!c.isChe
 function fromGraph(t, listId){
   const steps = Array.isArray(t.checklistItems) ? t.checklistItems.map(stepFromGraph) : null;
   let sched = null;
-  if (Array.isArray(t.extensions)) sched = readExt(t);
-  else if (!S.extOK) sched = S.schedCache[t.id] || null;
+  const due = graphDue(t.dueDateTime), c = cacheGet(t.id);
+  if (Array.isArray(t.extensions) && t.extensions.some(isOurExt)) sched = readExt(t);
+  else if (c && (c.due === undefined || c.due === due)) sched = clone(c.s);   /* Microsoft hat nichts geliefert: lokale Kopie nehmen */
   return { id:t.id, listId, title:t.title || "(ohne Titel)", done:t.status === "completed", important:t.importance === "high",
     due:graphDue(t.dueDateTime), sched, steps: steps || [], stepsLoaded: !!steps };
 }
@@ -624,10 +630,10 @@ const MS = {
   async tasks(listId, withDone = true){
     const base = `/me/todo/lists/${enc(listId)}/tasks`;
     const f = enc("status ne 'completed'");
-    const variants = S.expand !== null ? [S.expand] : ["extensions,checklistItems","extensions",""];
+    const variants = S.expand !== null ? [S.expand] : [`${XF},checklistItems`, XF, "extensions,checklistItems", "extensions", ""];
     let open = null, used = null, lastErr = null;
     for (const v of variants){
-      try { open = await gAll(`${base}?$filter=${f}${v ? "&$expand="+v : ""}&$top=100`); used = v; break; }
+      try { open = await gAll(`${base}?$filter=${f}${v ? "&$expand="+enc(v) : ""}&$top=100`); used = v; break; }
       catch(e){ lastErr = e; if (!e.status || e.status === 401 || e.status === 403 || e.status >= 500) throw e; }
     }
     if (open === null) throw lastErr || new Error("Laden fehlgeschlagen");
@@ -637,13 +643,13 @@ const MS = {
     if (withDone) try {
       const since = new Date(Date.now() - 21*864e5).toISOString().replace(/\.\d+Z$/,"Z");
       const f2 = enc(`status eq 'completed' and lastModifiedDateTime ge ${since}`);
-      done = await gAll(`${base}?$filter=${f2}${used ? "&$expand="+used : ""}&$top=100`);
+      done = await gAll(`${base}?$filter=${f2}${used ? "&$expand="+enc(used) : ""}&$top=100`);
     } catch(e){ /* optional */ }
     return [...open, ...done].map(t => fromGraph(t, listId));
   },
   async patch(t, body){ await g("PATCH", tUrl(t), body); },
   async setSched(t, sched){
-    cacheSched(t.id, sched);
+    cacheSched(t.id, sched, t.due);
     if (!S.extOK) return;
     const body = sched ? extBody(sched) : { "@odata.type":"microsoft.graph.openTypeExtension", extensionName:EXT, mode:"none" };
     const url = `${tUrl(t)}/extensions`;
@@ -1137,7 +1143,7 @@ function setPlacement(id, due, sched, label, opts = {}){
   const prev = { due:t.due, sched:clone(t.sched) };
   const dueCh = prev.due !== due, schCh = !same(prev.sched, sched);
   if (!dueCh && !schCh){ render(); return; }
-  t.due = due; t.sched = clone(sched); render(); refreshPop();
+  t.due = due; t.sched = clone(sched); cacheSched(id, sched, due); render(); refreshPop();
   if (!opts.noUndo) pushUndo(label || "Geändert", () => setPlacement(id, prev.due, prev.sched, label, { noUndo:true }), opts.toast);
   return op(id, async () => {
     if (dueCh) await S.api.patch(t, { dueDateTime: due ? dueObj(due) : null });
