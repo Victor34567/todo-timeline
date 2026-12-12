@@ -602,9 +602,10 @@ const stepFromGraph = c => ({ id:c.id, title:c.displayName || "", done:!!c.isChe
 function fromGraph(t, listId){
   const steps = Array.isArray(t.checklistItems) ? t.checklistItems.map(stepFromGraph) : null;
   let sched = null;
-  const due = graphDue(t.dueDateTime), c = cacheGet(t.id);
-  if (Array.isArray(t.extensions) && t.extensions.some(isOurExt)) sched = readExt(t);
-  else if (c && (c.due === undefined || c.due === due)) sched = clone(c.s);   /* Microsoft hat nichts geliefert: lokale Kopie nehmen */
+  const due = graphDue(t.dueDateTime), c = cacheGet(t.id), e = D.data.sched[t.id];
+  if (e && e.s) sched = clone(e.s);                                              /* gemeinsamer Speicher in To Do */
+  else if (Array.isArray(t.extensions) && t.extensions.some(isOurExt)) sched = readExt(t);
+  else if (!D.listId && c && (c.due === undefined || c.due === due)) sched = clone(c.s);   /* noch kein Speicher: lokale Kopie */
   return { id:t.id, listId, title:t.title || "(ohne Titel)", done:t.status === "completed", important:t.importance === "high",
     due:graphDue(t.dueDateTime), sched, steps: steps || [], stepsLoaded: !!steps };
 }
@@ -625,12 +626,59 @@ function evFromGraph(x){
   return { ...base, allDay:false, start, end };
 }
 const tUrl = t => `/me/todo/lists/${enc(t.listId)}/tasks/${enc(t.id)}`;
+/* Gemeinsamer Speicher: Bei privaten Microsoft-Konten gehen Zusatzfelder an Aufgaben nicht.
+   Deshalb liegen Uhrzeiten, Deadlines und Einstellungen als JSON in der Notiz einer Aufgabe
+   „timeline.json“ in der Liste „⚙ Timeline-Daten“. Die Liste wird im Dashboard ausgeblendet. */
+const DATA_LIST = "⚙ Timeline-Daten", DATA_TASK = "timeline.json";
+const D = { listId:null, taskId:null, loaded:false, chain:Promise.resolve(), data:{ v:1, sched:{}, prefs:null } };
+function parseDataBody(b){
+  if (!b || !b.content) return null;
+  let c = String(b.content);
+  if (String(b.contentType || "").toLowerCase() === "html"){ const div = document.createElement("div"); div.innerHTML = c; c = div.textContent || ""; }
+  const i = c.indexOf("{"), j = c.lastIndexOf("}");
+  if (i < 0 || j < i) return null;
+  try { const o = JSON.parse(c.slice(i, j + 1)); return o && typeof o === "object" ? o : null; } catch(_){ return null; }
+}
+const normData = o => ({ v:1, sched:(o && o.sched && typeof o.sched === "object") ? o.sched : {}, prefs:(o && o.prefs && typeof o.prefs === "object") ? o.prefs : null });
+function pruneData(d){
+  const lim = addY(todayY(), -60);
+  Object.keys(d.sched).forEach(k => { const e = d.sched[k]; if (!e || !e.s || (e.due && e.due < lim)) delete d.sched[k]; });
+}
 const MS = {
-  async lists(){ return (await gAll("/me/todo/lists")).map(l => ({ id:l.id, name:l.displayName, wk:l.wellknownListName })); },
+  async lists(){
+    const v = await gAll("/me/todo/lists"), dl = v.find(l => l.displayName === DATA_LIST);
+    if (dl) D.listId = dl.id;
+    return v.filter(l => l.displayName !== DATA_LIST).map(l => ({ id:l.id, name:l.displayName, wk:l.wellknownListName }));
+  },
+  async loadData(){
+    if (D.listId){
+      const ts = await gAll(`/me/todo/lists/${enc(D.listId)}/tasks?$top=20`);
+      const t = ts.find(x => x.title === DATA_TASK);
+      if (t){ D.taskId = t.id; const o = parseDataBody(t.body); if (o) D.data = normData(o); }
+    }
+    D.loaded = true;
+  },
+  dataWrite(mut){
+    const run = async () => {
+      if (!D.listId){ const l = await g("POST", "/me/todo/lists", { displayName:DATA_LIST }); D.listId = l.id; }
+      let cur = normData(null);
+      if (D.taskId){
+        try { const t = await g("GET", `/me/todo/lists/${enc(D.listId)}/tasks/${enc(D.taskId)}`); const o = parseDataBody(t.body); if (o) cur = normData(o); }
+        catch(e){ if (e.status === 404) D.taskId = null; else throw e; }
+      }
+      mut(cur); pruneData(cur); D.data = cur;
+      const body = { body:{ contentType:"text", content:JSON.stringify(cur) } };
+      if (D.taskId) await g("PATCH", `/me/todo/lists/${enc(D.listId)}/tasks/${enc(D.taskId)}`, body);
+      else { const t = await g("POST", `/me/todo/lists/${enc(D.listId)}/tasks`, { title:DATA_TASK, ...body }); D.taskId = t.id; }
+    };
+    const p = D.chain.then(run);
+    D.chain = p.catch(() => {});
+    return p;
+  },
   async tasks(listId, withDone = true){
     const base = `/me/todo/lists/${enc(listId)}/tasks`;
     const f = enc("status ne 'completed'");
-    const variants = S.expand !== null ? [S.expand] : [`${XF},checklistItems`, XF, "extensions,checklistItems", "extensions", ""];
+    const variants = S.expand !== null ? [S.expand] : ["checklistItems", ""];
     let open = null, used = null, lastErr = null;
     for (const v of variants){
       try { open = await gAll(`${base}?$filter=${f}${v ? "&$expand="+enc(v) : ""}&$top=100`); used = v; break; }
@@ -650,14 +698,8 @@ const MS = {
   async patch(t, body){ await g("PATCH", tUrl(t), body); },
   async setSched(t, sched){
     cacheSched(t.id, sched, t.due);
-    if (!S.extOK) return;
-    const body = sched ? extBody(sched) : { "@odata.type":"microsoft.graph.openTypeExtension", extensionName:EXT, mode:"none" };
-    const url = `${tUrl(t)}/extensions`;
-    for (const xid of [EXT, "Microsoft.OutlookServices.OpenTypeExtension." + EXT]){
-      try { await g("PATCH", `${url}/${xid}`, body); return; }
-      catch(e){ if (e.status !== 404 && e.status !== 400) throw e; }
-    }
-    if (sched) await g("POST", url, body);
+    const due = t.due;
+    await MS.dataWrite(d => { if (sched) d.sched[t.id] = { s:clone(sched), due }; else delete d.sched[t.id]; });
   },
   async create(listId, title, due, extra = {}){
     const body = { title };
@@ -670,22 +712,8 @@ const MS = {
   },
   async remove(t){ await g("DELETE", tUrl(t)); },
   async renameList(id, name){ await g("PATCH", `/me/todo/lists/${enc(id)}`, { displayName:name }); },
-  async loadPrefs(listId){
-    for (const xid of [PREFS_EXT, "Microsoft.OutlookServices.OpenTypeExtension." + PREFS_EXT]){
-      try { const e = await g("GET", `/me/todo/lists/${enc(listId)}/extensions/${xid}`); try { return JSON.parse(e.data || "null"); } catch(_){ return null; } }
-      catch(err){ if (err.status !== 404 && err.status !== 400) throw err; }
-    }
-    return null;
-  },
-  async savePrefs(listId, data){
-    const url = `/me/todo/lists/${enc(listId)}/extensions`;
-    const body = { "@odata.type":"microsoft.graph.openTypeExtension", extensionName:PREFS_EXT, data:JSON.stringify(data) };
-    for (const xid of [PREFS_EXT, "Microsoft.OutlookServices.OpenTypeExtension." + PREFS_EXT]){
-      try { await g("PATCH", `${url}/${xid}`, body); return; }
-      catch(e){ if (e.status !== 404 && e.status !== 400) throw e; }
-    }
-    await g("POST", url, body);
-  },
+  async loadPrefs(){ return D.data.prefs; },
+  async savePrefs(_, data){ await MS.dataWrite(d => { d.prefs = clone(data); }); },
   async steps(t){ return (await gAll(`${tUrl(t)}/checklistItems`)).map(stepFromGraph); },
   async stepPatch(t, sid, body){ await g("PATCH", `${tUrl(t)}/checklistItems/${enc(sid)}`, body); },
   async stepAdd(t, title, done){ const body = { displayName:title }; if (done) body.isChecked = true; return stepFromGraph(await g("POST", `${tUrl(t)}/checklistItems`, body)); },
@@ -1147,7 +1175,7 @@ function setPlacement(id, due, sched, label, opts = {}){
   if (!opts.noUndo) pushUndo(label || "Geändert", () => setPlacement(id, prev.due, prev.sched, label, { noUndo:true }), opts.toast);
   return op(id, async () => {
     if (dueCh) await S.api.patch(t, { dueDateTime: due ? dueObj(due) : null });
-    if (schCh) await S.api.setSched(t, sched);
+    if (schCh || (dueCh && sched)) await S.api.setSched(t, sched);
   }, () => { const x = S.tasks.get(id); if (x){ x.due = prev.due; x.sched = prev.sched; } });
 }
 function toggleDone(id, noUndo){
@@ -1279,6 +1307,7 @@ async function reload(){
     const lists = (await S.api.lists()).filter(l => l.wk !== "flaggedEmails");
     lists.forEach((l,i) => l.dc = defaultColor(l, i));
     S.prefsHome = (lists.find(l => l.wk === "defaultList") || lists[0] || {}).id || null;
+    if (S.api.loadData) await S.api.loadData();
     if (S.api.loadPrefs && S.prefsHome && !prefsT){
       try {
         const r = await S.api.loadPrefs(S.prefsHome);
@@ -1306,7 +1335,15 @@ async function reload(){
       if (t.tmp || !loaded.has(t.listId) || (!withDone && t.done)) m.set(id, t);
     });
     S.tasks = m; S.lastSync = new Date();
-    if (!S.extOK && !S.extWarned){ S.extWarned = true; toast("Uhrzeiten werden nur auf diesem Gerät gespeichert."); }
+    if (S.api === MS && !LS.get("migr2", false)){
+      /* einmalig: lokal gemerkte Uhrzeiten in den gemeinsamen Speicher übernehmen */
+      const add = {};
+      S.tasks.forEach(t => { const c = cacheGet(t.id); if (c && c.s && !D.data.sched[t.id] && t.due && !t.done){ add[t.id] = { s:clone(c.s), due:t.due }; if (!t.sched) t.sched = clone(c.s); } });
+      try {
+        await MS.dataWrite(d => { Object.keys(add).forEach(k => { if (!d.sched[k]) d.sched[k] = add[k]; }); if (!d.prefs){ const p = {}; SYNC_KEYS.forEach(k => p[k] = S.prefs[k]); d.prefs = p; } });
+        LS.set("migr2", true);
+      } catch(e){ console.warn("Übernahme fehlgeschlagen", e); }
+    }
     setStatus("ok");
   } catch(e){ console.error(e); setStatus("err"); toast("Laden fehlgeschlagen: " + e.message); }
   S.loading = false;
