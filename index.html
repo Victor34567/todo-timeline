@@ -329,6 +329,7 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
         <button class="ib" id="refresh" title="Aktualisieren (R)">⟳</button>
         <div class="seg" id="viewSeg">
           <button data-v="day"><span class="lg">Tag</span><span class="sm">1</span></button>
+          <button data-v="2"><span class="lg">2 Tage</span><span class="sm">2</span></button>
           <button data-v="3"><span class="lg">3 Tage</span><span class="sm">3</span></button>
           <button data-v="week"><span class="lg">Woche</span><span class="sm">7</span></button>
           <button data-v="month"><span class="lg">Monat</span><span class="sm">M</span></button>
@@ -408,7 +409,7 @@ function defaultColor(l, idx){
 }
 
 /* ================= State ================= */
-const NDAYS = { day:1, "3":3, week:7, month:7 };
+const NDAYS = { day:1, "2":2, "3":3, week:7, month:7 };
 const S = {
   api:null, lists:[], tasks:new Map(), pending:new Set(), chains:{},
   view: LS.get("view", null) || (innerWidth < 560 ? "day" : innerWidth < 1000 ? "3" : "week"),
@@ -1952,6 +1953,7 @@ document.addEventListener("keydown", e => {
     case "t": case "T": goToday(); break;
     case "r": case "R": reload(); break;
     case "1": setView("day"); break;
+    case "2": setView("2"); break;
     case "3": setView("3"); break;
     case "7": case "w": case "W": setView("week"); break;
     case "m": case "M": setView("month"); break;
