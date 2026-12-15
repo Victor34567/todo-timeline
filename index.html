@@ -60,6 +60,8 @@ a{color:#64d2ff}
 .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip{font-size:11px;color:var(--muted);flex:none;white-space:nowrap}
 .chip.late{color:var(--red)}
+.chip.soon{color:var(--red);font-weight:700}
+.it.soon .t{color:#ff6b61}
 .sbadge{font-size:10px;color:#b0b0b8;background:#2c2c31;border-radius:5px;padding:0 5px;flex:none}
 .star{color:#ffd60a}
 .addrow input{background:transparent;border:1px dashed #333;padding:5px 8px;font-size:12px}
@@ -125,6 +127,11 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .bar.cl{border-top-left-radius:0;border-bottom-left-radius:0;border-left-style:dashed}
 .bar.cr{border-top-right-radius:0;border-bottom-right-radius:0;border-right-style:dashed}
 .bar.late{box-shadow:inset 3px 0 0 var(--red)}
+.bar.dl.soon{background:color-mix(in srgb,var(--red) 22%,#1b1b1d);border-color:var(--red)}
+.bar.dl.soon .flag{color:var(--red)}
+.blk .dlh.soon{color:var(--red)}
+.mi.dl.soon{color:#ff6b61;font-weight:700}
+.dlrow .soon{color:var(--red);font-weight:600}
 .bar.dl{background:color-mix(in srgb,var(--c) 9%,#1b1b1d);border:1.5px solid var(--c)}
 .bar.dl .flag{color:var(--c);font-size:12px;flex:none}
 .bar.ev,.blk.ev{background:repeating-linear-gradient(135deg,#2b2b30 0 6px,#26262b 6px 12px);border:1px solid #3d3d44;border-left:3px solid #74747c;color:#c9c9cf;font-weight:500;cursor:pointer}
@@ -158,11 +165,16 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .now::before{content:"";position:absolute;left:-5px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--red)}
 .nowlbl{position:absolute;right:5px;font-size:11px;color:var(--red);font-weight:700;transform:translateY(-50%);background:var(--bg);padding:0 2px;z-index:3}
 
+@media (max-width:380px){ #viewSeg button{padding:0 7px} #topbar .ib{min-width:30px;padding:0 4px} }
 #ghost{position:fixed;pointer-events:none;z-index:70;padding:5px 9px;border-radius:7px;font-size:12px;font-weight:600;
   background:color-mix(in srgb,var(--c) 38%,#1d1d20);border:1px solid var(--c);box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:none}
 #preview{position:fixed;pointer-events:none;z-index:40;border:2px dashed var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 14%,transparent);display:none;font-size:11px;font-weight:600;padding:2px 6px;color:#fff;overflow:hidden;white-space:nowrap}
 body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webkit-user-select:none}
 #sidebar.drop{box-shadow:inset 0 0 0 2px #ffffff40}
+#sidebar.drop.tolist{box-shadow:none}
+.lst.droplist{border-radius:9px;box-shadow:inset 0 0 0 2px var(--c,#0a84ff);background:color-mix(in srgb,var(--c,#0a84ff) 10%,transparent)}
+.lsel{background:transparent;border:none;color:var(--muted);font-weight:600;font-size:12px;padding:0 2px;max-width:170px;cursor:pointer;width:auto}
+.lsel:hover{color:var(--text,#fff)}
 
 /* ---------- Popovers ---------- */
 .pop{position:fixed;z-index:60;background:#26262a;border:1px solid #38383e;border-radius:14px;box-shadow:0 14px 44px rgba(0,0,0,.55);padding:12px;width:320px;max-height:calc(100vh - 16px);overflow:auto;overscroll-behavior:contain}
@@ -269,8 +281,9 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
   .sm{display:inline}
   #title{font-size:18px}
   .ib{min-width:32px;padding:0 6px;height:34px}
-  .seg button{height:30px;padding:0 11px}
+  .seg button{height:30px;padding:0 9px}
   input,select{font-size:16px}
+  .ph select.lsel{font-size:13px}
   .pop{left:8px !important;right:8px !important;top:auto !important;bottom:calc(10px + env(safe-area-inset-bottom)) !important;width:auto !important;max-height:78vh}
   #fab{display:grid}
   #toast{bottom:calc(88px + env(safe-area-inset-bottom))}
@@ -460,6 +473,8 @@ const listColor = id => S.prefs.colors[id] || listOf(id).dc || "#8e8e93";
 
 /* ================= Placement ================= */
 const isDL = t => !!(t && t.sched && t.sched.mode === "deadline");
+/* Abgabe in weniger als 3 Tagen: heute, morgen oder übermorgen */
+const dlSoon = t => isDL(t) && !t.done && !!t.due && t.due >= todayY() && diffD(todayY(), t.due) <= 2;
 function normPlace(t){
   if (!t.due || isDL(t)) return null;
   const sc = t.sched;
@@ -712,6 +727,32 @@ const MS = {
     return t;
   },
   async remove(t){ await g("DELETE", tUrl(t)); },
+  async move(t, toList){
+    const full = await g("GET", tUrl(t));
+    const body = { title:full.title || t.title };
+    for (const k of ["importance", "status", "dueDateTime", "startDateTime", "categories", "isReminderOn", "reminderDateTime"]) if (full[k] != null) body[k] = full[k];
+    if (full.body && full.body.content && full.body.content.trim()) body.body = { content:full.body.content, contentType:full.body.contentType || "text" };
+    if (body.isReminderOn === false) delete body.reminderDateTime;
+    const url = `/me/todo/lists/${enc(toList)}/tasks`;
+    let nt;
+    if (full.recurrence){
+      try { nt = await g("POST", url, { ...body, recurrence:full.recurrence }); }
+      catch(e){ if (e.status !== 400) throw e; }
+    }
+    if (!nt) nt = await g("POST", url, body);
+    const steps = [];
+    try {
+      const old = await gAll(`${tUrl(t)}/checklistItems`);
+      for (const s of old){ const nb = { displayName:s.displayName }; if (s.isChecked) nb.isChecked = true; steps.push(stepFromGraph(await g("POST", `${url}/${enc(nt.id)}/checklistItems`, nb))); }
+    } catch(e){ console.warn("Schritte nicht vollständig kopiert", e); }
+    if (D.data.sched[t.id] || t.sched) await MS.dataWrite(d => {
+      const x = d.sched[t.id] || (t.sched ? { s:clone(t.sched), due:t.due } : null);
+      delete d.sched[t.id]; if (x) d.sched[nt.id] = x;
+    });
+    await g("DELETE", tUrl(t));
+    const out = fromGraph(nt, toList); out.steps = steps; out.stepsLoaded = true;
+    return out;
+  },
   async renameList(id, name){ await g("PATCH", `/me/todo/lists/${enc(id)}`, { displayName:name }); },
   async loadPrefs(){ return D.data.prefs; },
   async savePrefs(_, data){ await MS.dataWrite(d => { d.prefs = clone(data); }); },
@@ -782,6 +823,7 @@ function makeDemo(){
     async setSched(t, sched){ await wait(); const x = db.get(t.id); if (x) x.sched = clone(sched); },
     async create(listId, title, due, extra = {}){ await wait(); const t = T(listId, title, due, null, { imp:extra.important, done:extra.done }); db.set(t.id, t); return clone(t); },
     async remove(t){ await wait(); db.delete(t.id); },
+    async move(t, toList){ await wait(); const x = db.get(t.id); if (!x) throw new Error("nicht gefunden"); db.delete(t.id); const nx = { ...clone(x), id:"d"+rid(), listId:toList }; db.set(nx.id, nx); return clone(nx); },
     async steps(t){ await wait(180); const x = db.get(t.id); return x ? clone(x.steps) : []; },
     async stepPatch(t, sid, body){ await wait(); const x = db.get(t.id); const s = x && x.steps.find(s => s.id === sid); if (s && "isChecked" in body) s.done = body.isChecked; },
     async stepAdd(t, title, done){ await wait(); const x = db.get(t.id); const s = { id:"s"+rid(), title, done:!!done }; if (x) x.steps.push(s); return clone(s); },
@@ -836,7 +878,7 @@ function chipFor(t){
     if (!t.due) return "";
     const mins = t.sched.blocks.filter(b => !b.allday).reduce((a,b) => a + (b.dur||60), 0);
     const dd = pd(t.due);
-    return `<span class="chip${!t.done && t.due < today ? " late" : ""}" title="Abgabe ${fmtDay(t.due)}">⚑ ${dd.getDate()}.${dd.getMonth()+1}.${mins ? " · " + fmtH(mins) : ""}</span>`;
+    return `<span class="chip${!t.done && t.due < today ? " late" : ""}${dlSoon(t) ? " soon" : ""}" title="Abgabe ${fmtDay(t.due)}">⚑ ${dd.getDate()}.${dd.getMonth()+1}.${mins ? " · " + fmtH(mins) : ""}</span>`;
   }
   const p = normPlace(t); if (!p) return "";
   let txt = fmtDay(t.due);
@@ -845,7 +887,7 @@ function chipFor(t){
   return `<span class="chip${!t.done && t.due < today ? " late" : ""}">${txt}</span>`;
 }
 function itemHtml(t, origin = "side"){
-  return `<div class="it${t.done?" done":""}" data-tid="${esc(t.id)}" data-kind="task" data-origin="${origin}" style="--c:${listColor(t.listId)}">
+  return `<div class="it${t.done?" done":""}${dlSoon(t) ? " soon" : ""}" data-tid="${esc(t.id)}" data-kind="task" data-origin="${origin}" style="--c:${listColor(t.listId)}">
     <span class="chk" data-chk="${esc(t.id)}"></span><span class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</span>${stepsBadge(t)}${chipFor(t)}</div>`;
 }
 function sortSide(a,b){
@@ -962,7 +1004,7 @@ function barHtml(it, d0, dN, today, fa){
   const t = it.t, c = listColor(t.listId), dim = fa && !matches(t) ? " dim" : "";
   const late = !t.done && t.due && t.due < today;
   if (it.type === "dl"){
-    return `<div class="bar dl${t.done ? " done" : ""}${late ? " late" : ""}${dim}" data-tid="${esc(t.id)}" data-kind="deadline" data-origin="allday" style="--c:${c};${pos}" title="Abgabe: ${esc(t.title)}">
+    return `<div class="bar dl${t.done ? " done" : ""}${late ? " late" : ""}${dlSoon(t) ? " soon" : ""}${dim}" data-tid="${esc(t.id)}" data-kind="deadline" data-origin="allday" style="--c:${c};${pos}" title="Abgabe: ${esc(t.title)}">
       <span class="chk" data-chk="${esc(t.id)}"></span><span class="flag">⚑</span><span class="t">${esc(t.title)}</span></div>`;
   }
   if (it.type === "blk"){
@@ -1063,7 +1105,7 @@ function blockHtml(it, colW, HH, fa){
     const b = it.b, after = t.due && b.date > t.due;
     return `<div class="blk blkb${b.done || t.done ? " done" : ""}${cls}${after ? " afterdl" : ""}${dim}" data-tid="${esc(t.id)}" data-bid="${esc(b.id)}" data-kind="block" data-origin="timed" style="--c:${c};${geo}" title="${esc(t.title)}${t.due ? " · Abgabe " + fmtDay(t.due) : ""}">
       <div class="r1"><span class="chk sq" data-bchk="${esc(t.id)}|${esc(b.id)}"></span><span class="t">${esc(t.title)}</span></div>
-      ${showTm ? `<div class="tm">${tm}${t.due ? ` · <span class="dlh">⚑ ${fmtDay(t.due)}</span>` : ""}</div>` : ""}${stk}<span class="${rzc}" data-rz="${esc(t.id)}" data-rzb="${esc(b.id)}"></span></div>`;
+      ${showTm ? `<div class="tm">${tm}${t.due ? ` · <span class="dlh${dlSoon(t) ? " soon" : ""}">⚑ ${fmtDay(t.due)}</span>` : ""}</div>` : ""}${stk}<span class="${rzc}" data-rz="${esc(t.id)}" data-rzb="${esc(b.id)}"></span></div>`;
   }
   const stp = t.steps && t.steps.length ? ` · ${t.steps.filter(s => s.done).length}/${t.steps.length}` : "";
   return `<div class="blk${t.done ? " done" : ""}${t.tmp ? " tmp" : ""}${cls}${dim}" data-tid="${esc(t.id)}" data-kind="task" data-origin="timed" style="--c:${c};${geo}" title="${esc(t.title)}">
@@ -1097,7 +1139,7 @@ function renderMonth(){
     }
     const t = it.t, c = listColor(t.listId), dim = fa && !matches(t) ? " dim" : "";
     const done = (t.done || (it.b && it.b.done)) ? " done" : "";
-    if (it.kind === "dl") return `<div class="mi dl${done}${dim}" data-mtid="${esc(t.id)}" style="--c:${c}" title="Abgabe: ${esc(t.title)}">⚑ ${esc(t.title)}</div>`;
+    if (it.kind === "dl") return `<div class="mi dl${done}${dlSoon(t) ? " soon" : ""}${dim}" data-mtid="${esc(t.id)}" style="--c:${c}" title="Abgabe: ${esc(t.title)}">⚑ ${esc(t.title)}</div>`;
     if (it.kind === "tm") return `<div class="mi tm${done}${dim}" data-mtid="${esc(t.id)}" style="--c:${c}" title="${esc(t.title)}"><b>${toHM(it.s)}</b> ${esc(t.title)}</div>`;
     return `<div class="mi${it.b ? " tm" : ""}${done}${dim}" data-mtid="${esc(t.id)}" style="--c:${c}" title="${esc(t.title)}">${esc(t.title)}</div>`;
   };
@@ -1132,7 +1174,7 @@ function dlPanelHtml(){
       : `<span class="warn2">noch nichts geplant</span>`;
     return `<div class="dlrow" data-mtid="${esc(t.id)}" style="--c:${listColor(t.listId)}"><span class="sw"></span><div>
       <div class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</div>
-      <div class="sub"><span class="${dd < 0 ? "lt" : ""}">⚑ ${fmtDay(t.due)} · ${when}</span><br>${plan}</div></div></div>`;
+      <div class="sub"><span class="${dd < 0 ? "lt" : dd <= 2 ? "soon" : ""}">⚑ ${fmtDay(t.due)} · ${when}</span><br>${plan}</div></div></div>`;
   }).join("");
   return `<h3>Nächste Deadlines</h3>` + (rows || `<div class="hint" style="padding:0 6px">Keine Deadlines in den nächsten 3 Monaten. Im Aufgabenfenster setzt du sie über „⚑ Deadline setzen“.</div>`);
 }
@@ -1215,6 +1257,28 @@ function deleteTask(id, opts = {}){
   closePop(); S.tasks.delete(id); render();
   if (!opts.noUndo) pushUndo("Gelöscht", () => recreate(snapT), true);
   return op(id, () => S.api.remove(t), () => { S.tasks.set(id, t); });
+}
+/* Liste wechseln. Microsoft kann Aufgaben nicht verschieben, daher kopiert der Server sie in die neue Liste
+   (Titel, Notiz, Datum, Stern, Schritte, Zeitplan) und löscht dann das Original. Die ID ändert sich dabei. */
+function moveTask(id, toList, noUndo){
+  const t = S.tasks.get(id); if (!t || t.tmp || !toList || toList === t.listId) { refreshPop(); return Promise.resolve(null); }
+  if (!S.lists.some(l => l.id === toList)) return Promise.resolve(null);
+  const from = t.listId, toName = listOf(toList).name;
+  t.listId = toList; render(); refreshPop();
+  let newId = null;
+  const p = op(id, async () => {
+    const nt = await S.api.move({ ...t, listId:from }, toList);
+    newId = nt.id;
+    const cur = S.tasks.get(id) || t;
+    const obj = { ...cur, ...nt, listId:toList, due:cur.due, sched:clone(cur.sched), steps:nt.steps || cur.steps, stepsLoaded:nt.steps ? true : cur.stepsLoaded };
+    S.tasks.delete(id); S.tasks.set(newId, obj);
+    cacheSched(newId, obj.sched, obj.due);
+    if (S.popCtx && S.popCtx.type === "task" && S.popCtx.id === id) S.popCtx.id = newId;
+    if (!drag && !rs) render();
+    refreshPop();
+  }, () => { const x = S.tasks.get(id); if (x) x.listId = from; });
+  if (!noUndo) pushUndo(`Nach „${toName}“ verschoben`, async () => { await p; if (newId) await moveTask(newId, from, true); }, true);
+  return p.then(() => newId);
 }
 async function recreate(snapT){
   const nid = await createTask(snapT.listId, snapT.title, snapT.due, snapT.sched, { noUndo:true, important:snapT.important, done:snapT.done });
@@ -1405,7 +1469,9 @@ function stepsHtml(t){
 }
 function detailsHtml(t, bid){
   const l = listOf(t.listId), dl = isDL(t), p = dl ? null : normPlace(t);
-  let h = `<div class="ph"><span class="sw" style="--c:${listColor(t.listId)}"></span><span>${esc(l.name)}</span><span class="sp"></span>
+  const lopts = activeLists().some(x => x.id === t.listId) ? activeLists() : [l, ...activeLists()];
+  const lhtml = t.tmp ? `<span>${esc(l.name)}</span>` : `<select class="lsel" id="pList" title="Liste wechseln">${lopts.map(x => `<option value="${esc(x.id)}"${x.id === t.listId ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
+  let h = `<div class="ph"><span class="sw" style="--c:${listColor(t.listId)}"></span>${lhtml}<span class="sp"></span>
     <button class="pstar${t.important ? " on" : ""}" data-pa="star" title="Wichtig">${t.important ? "★" : "☆"}</button>
     <button class="px" data-pa="close" title="Schließen">✕</button></div>
     <input id="pTitle" value="${esc(t.title)}"${t.tmp ? " disabled" : ""}>`;
@@ -1447,6 +1513,8 @@ function bindDetails(){
     inp.addEventListener("keydown", e => { if (e.key === "Enter"){ renameTask(id, inp.value); inp.blur(); } if (e.key === "Escape") closePop(); });
     inp.addEventListener("blur", () => renameTask(id, inp.value));
   }
+  const ls = popEl.querySelector("#pList");
+  if (ls) ls.addEventListener("change", () => moveTask(id, ls.value));
   const dl = popEl.querySelector("#pDl");
   if (dl) dl.addEventListener("change", () => { const t = S.tasks.get(id); if (t && DRE.test(dl.value)) setPlacement(id, dl.value, t.sched, "Deadline geändert", { toast:true }); });
   const sa = popEl.querySelector(".sadd");
@@ -1639,7 +1707,14 @@ function dayIdxAt(x){
 const inRect = (r,x,y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 const sidebarOpen = () => !$("#app").classList.contains("nosb");
 function targetAt(x, y){
-  if (sidebarOpen() && inRect($("#sidebar").getBoundingClientRect(), x, y)) return { zone:"side" };
+  if (sidebarOpen() && inRect($("#sidebar").getBoundingClientRect(), x, y)){
+    let list = null;
+    if (drag && drag.kind === "task"){
+      const el = document.elementFromPoint(x, y), box = el && el.closest(".lst[data-lid]");
+      if (box && box.dataset.lid !== drag.t.listId) list = box.dataset.lid;
+    }
+    return { zone:"side", list };
+  }
   const day = dayIdxAt(x); if (day < 0) return null;
   const date = days()[day];
   const adR = $("#allday").getBoundingClientRect(), dhR = $("#dayhead").getBoundingClientRect(), scR = $("#scroller").getBoundingClientRect();
@@ -1654,6 +1729,9 @@ function targetAt(x, y){
 function showPreview(tg){
   const pv = $("#preview");
   $("#sidebar").classList.toggle("drop", !!tg && tg.zone === "side");
+  $("#sidebar").classList.toggle("tolist", !!tg && !!tg.list);
+  $$("#lists .lst.droplist").forEach(e => { if (!tg || e.dataset.lid !== tg.list) e.classList.remove("droplist"); });
+  if (tg && tg.list){ const b = $(`#lists .lst[data-lid="${CSS.escape(tg.list)}"]`); if (b){ b.classList.add("droplist"); b.style.setProperty("--c", listColor(tg.list)); } }
   if (!tg || tg.zone === "side"){ pv.style.display = "none"; return; }
   const gr = $("#grid").getBoundingClientRect(), gut = GUT(), n = nDays(), w = (gr.width - gut)/n;
   pv.style.setProperty("--c", listColor(drag.t.listId));
@@ -1728,12 +1806,14 @@ function moveGhost(x, y){
 function endDrag(){
   if (popEl && popEl.style.visibility === "hidden") closePop();
   document.body.classList.remove("dragging");
-  $("#ghost").style.display = "none"; $("#preview").style.display = "none"; $("#sidebar").classList.remove("drop");
+  $("#ghost").style.display = "none"; $("#preview").style.display = "none"; $("#sidebar").classList.remove("drop", "tolist");
+  $$("#lists .lst.droplist").forEach(e => e.classList.remove("droplist"));
   autoScroll = 0;
 }
 function applyDrop(d, tg){
   const t = S.tasks.get(d.t.id);
   if (!t || !tg){ render(); return; }
+  if (d.kind === "task" && tg.zone === "side" && tg.list && tg.list !== t.listId) return moveTask(t.id, tg.list);
   if (d.kind === "block"){
     const sc = clone(t.sched), b = sc.blocks.find(x => x.id === d.bid); if (!b){ render(); return; }
     if (tg.zone === "side"){ sc.blocks = sc.blocks.filter(x => x.id !== d.bid); return setPlacement(t.id, t.due, sc, "Arbeitsblock entfernt"); }
@@ -2067,8 +2147,9 @@ function showHelp(){
       <li>Bei ganztägigen Aufgaben verlängert der rechte Rand über mehrere Tage.</li>
       <li>Klick in einen leeren Slot legt eine Aufgabe an. Klick auf eine Aufgabe öffnet Details, Schritte, Stern und Deadline.</li>
       <li>Zurück in die Seitenleiste ziehen nimmt sie aus dem Kalender.</li>
+      <li>Auf eine andere Liste in der Seitenleiste ziehen verschiebt sie in diese Liste. Am Handy wechselst du die Liste oben im Aufgabenfenster.</li>
       <li>Strg+Z oder ⌘+Z macht die letzte Änderung rückgängig.</li>
-      <li>Tasten: ← → blättern, T heute, 1, 3 und 7 für die Ansicht, / für die Suche.</li>
+      <li>Tasten: ← → blättern, T heute, 1, 2, 3 und 7 für die Ansicht, / für die Suche.</li>
     </ul>
     <h3>Am Handy</h3>
     <ul>
@@ -2085,6 +2166,7 @@ function showHelp(){
       <li>Im Aufgabenfenster auf „⚑ Deadline setzen“ tippen. Das Fälligkeitsdatum in To Do ist dann die Abgabe, sie steht als ⚑ oben in der Ganztags-Zeile.</li>
       <li>Arbeitsblöcke planst du, indem du die Aufgabe aus der Liste in den Kalender ziehst, so oft du willst.</li>
       <li>Eckiges Kästchen hakt einen Arbeitsblock ab, der runde Kreis die ganze Aufgabe.</li>
+      <li>Ist die Abgabe heute, morgen oder übermorgen, wird die Aufgabe rot.</li>
     </ul>
     <h3>Wenn mehrere Sachen gleichzeitig sind</h3>
     <ul>
