@@ -205,9 +205,9 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
 .pop .btns button:hover{background:#3b3b41}
 .pop .btns .danger{color:#ff6b61}
 .pop .btns .primary{background:#0a84ff;color:#fff;font-weight:600}
-.pal{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;width:max-content}
+.pal{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;width:max-content}
 .pal button{width:26px;height:26px;border-radius:7px}
-.pal button.sel{outline:2px solid #fff}
+.pal button.sel{outline:2px solid #fff;outline-offset:2px}
 .pop.pal-pop{width:auto}
 .hint{font-size:12px;color:var(--muted)}
 
@@ -408,9 +408,17 @@ const LS = {
 };
 
 /* ================= Colors ================= */
-const PALETTE = ["#34c759","#ffd60a","#0a84ff","#ff9f0a","#bf5af2","#ff453a","#64d2ff","#ff375f","#30d5c8","#ac8e68","#8e8e93","#5e5ce6"];
+/* Nach Farbton sortiert, benachbarte Farben sind für das Auge etwa gleich weit auseinander (OKLab). Neutrale am Ende. */
+const COLORS = [["Rot","#ff453a"],["Orange","#fc8d24"],["Gelb","#fbc81c"],["Hellgrün","#96d43a"],["Grün","#18b75b"],["Türkis","#39d5bd"],["Hellblau","#36baf7"],
+  ["Blau","#2989fa"],["Indigo","#6c52e3"],["Lila","#b665e9"],["Pink","#ef5aaa"],["Braun","#a47e59"],["Grau","#8e8e93"],["Weiß","#f5f5f7"]];
+/* Gespeicherte Farben der alten Palette (auch vom To-Do-Connector gesetzt) auf die neuen abbilden */
+const OLD_COLORS = {"#34c759":"#18b75b","#ffd60a":"#fbc81c","#0a84ff":"#2989fa","#ff9f0a":"#fc8d24","#bf5af2":"#b665e9","#64d2ff":"#36baf7","#ff375f":"#ef5aaa","#30d5c8":"#39d5bd","#ac8e68":"#a47e59","#5e5ce6":"#6c52e3"};
+const palHtml = (cur, attr) => `<div class="pal">${COLORS.map(([n,c]) => `<button style="background:${c}" ${attr}="${c}" title="${n}" aria-label="${n}" class="${c === cur ? "sel" : ""}"></button>`).join("")}</div>`;
+/* Event-Listen (Name endet auf „Events“, z.B. „Privat | Events“) sind immer ganztägig */
+const EV_RE = /(^|[\s|])events?\s*$/i;
 function defaultColor(l, idx){
   const n = l.name.toLowerCase();
+  if (EV_RE.test(n)) return "#f5f5f7";
   if (/privat|personal|persönlich/.test(n)) return "#34c759";
   if (/uni|study|studium|hsg|exchange/.test(n)) return "#ffd60a";
   if (/capstone/.test(n)) return "#0a84ff";
@@ -469,7 +477,8 @@ const EXT_FULL = "Microsoft.OutlookServices.OpenTypeExtension." + EXT;
 const XF = `extensions($filter=id eq '${EXT_FULL}')`;
 const isOurExt = x => x.extensionName === EXT || String(x.id || "").endsWith("." + EXT) || x.id === EXT;
 const listOf = id => S.lists.find(l => l.id === id) || { id, name:"", dc:"#8e8e93" };
-const listColor = id => S.prefs.colors[id] || listOf(id).dc || "#8e8e93";
+const listColor = id => { const c = String(S.prefs.colors[id] || listOf(id).dc || "#8e8e93").toLowerCase(); return OLD_COLORS[c] || c; };
+const isEvList = id => EV_RE.test(listOf(id).name);
 
 /* ================= Placement ================= */
 const isDL = t => !!(t && t.sched && t.sched.mode === "deadline");
@@ -478,7 +487,7 @@ const dlSoon = t => isDL(t) && !t.done && !!t.due && t.due >= todayY() && diffD(
 function normPlace(t){
   if (!t.due || isDL(t)) return null;
   const sc = t.sched;
-  if (sc && sc.mode === "timed" && sc.start){ const s = toMin(sc.start); return { kind:"timed", date:t.due, s, e:Math.min(1440, s + (sc.dur||30)) }; }
+  if (sc && sc.mode === "timed" && sc.start && !isEvList(t.listId)){ const s = toMin(sc.start); return { kind:"timed", date:t.due, s, e:Math.min(1440, s + (sc.dur||30)) }; }
   const from = (sc && sc.mode === "allday" && sc.from && sc.from < t.due) ? sc.from : t.due;
   return { kind:"allday", from, to:t.due };
 }
@@ -1211,6 +1220,7 @@ function op(id, fn, revert){
 function setPlacement(id, due, sched, label, opts = {}){
   const t = S.tasks.get(id); if (!t) return;
   sched = sched || null;
+  if (!opts.noUndo && sched && sched.mode === "timed" && isEvList(t.listId)) sched = null;
   const prev = { due:t.due, sched:clone(t.sched) };
   const dueCh = prev.due !== due, schCh = !same(prev.sched, sched);
   if (!dueCh && !schCh){ render(); return; }
@@ -1290,6 +1300,7 @@ async function recreate(snapT){
 }
 function createTask(listId, title, due, sched, opts = {}){
   title = (title || "").trim(); if (!title) return Promise.resolve(null);
+  if (sched && sched.mode === "timed" && isEvList(listId)) sched = null;
   const tmp = { id:"tmp"+rid(), listId, title, due:due||null, sched:clone(sched), done:!!opts.done, important:!!opts.important, steps:[], stepsLoaded:true, tmp:true };
   S.tasks.set(tmp.id, tmp); render(); setStatus("saving");
   const pr = (async () => {
@@ -1490,7 +1501,7 @@ function detailsHtml(t, bid){
   h += `<div class="btns">
     <button data-pa="done">${t.done ? "↺ Wieder öffnen" : "✓ Erledigt"}</button>
     ${p && p.kind === "timed" ? `<button data-pa="allday">Ganztägig</button>` : ""}
-    ${p && p.kind === "allday" ? `<button data-pa="timed">Mit Uhrzeit</button>` : ""}
+    ${p && p.kind === "allday" && !isEvList(t.listId) ? `<button data-pa="timed">Mit Uhrzeit</button>` : ""}
     ${p ? `<button data-pa="unplan">Aus Kalender</button>` : ""}
     ${!dl && !p ? `<button data-pa="today">Heute einplanen</button>` : ""}
     ${dl ? `<button data-pa="undl">Deadline entfernen</button>` : `<button data-pa="setdl">⚑ Deadline setzen</button>`}
@@ -1614,14 +1625,15 @@ function defaultListId(){
 function openQuickAdd(date, min, x, y){
   if (!activeLists().length) return;
   const lid = defaultListId();
-  const label = min == null ? `${fmtDay(date)} · ganztägig` : `${fmtDay(date)} · ${toHM(min)}–${toHM(Math.min(1440, min + 30))}`;
-  const el = showPop(`<h4>Neue Aufgabe · ${esc(label)}</h4>
+  const label = id => min == null || isEvList(id) ? `${fmtDay(date)} · ganztägig` : `${fmtDay(date)} · ${toHM(min)}–${toHM(Math.min(1440, min + 30))}`;
+  const el = showPop(`<h4>Neue Aufgabe · <span id="qWhen">${esc(label(lid))}</span></h4>
     <input id="qTitle" placeholder="Titel" autocomplete="off">
     <div style="height:8px"></div>
     <select id="qList">${activeLists().map(l => `<option value="${esc(l.id)}"${l.id === lid ? " selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
     <div class="btns"><button id="qOk" class="primary">Anlegen</button></div>`, x, y, "pq");
   S.popCtx = { type:"quick" };
   const inp = el.querySelector("#qTitle"), sel = el.querySelector("#qList");
+  sel.addEventListener("change", () => { el.querySelector("#qWhen").textContent = label(sel.value); });
   const go = () => {
     const title = inp.value; if (!title.trim()) return;
     S.prefs.lastList = sel.value; savePrefs(); closePop();
@@ -1666,7 +1678,7 @@ function openListMenu(id, x, y){
   const el = showPop(`<div class="ph"><span class="sw" style="--c:${cur}"></span><span>Liste bearbeiten</span><span class="sp"></span><button class="px" data-pa="close">✕</button></div>
     ${l.wk === "defaultList" ? `<div class="evt">${esc(l.name)}</div><div class="hint">Die Standardliste lässt sich in To Do nicht umbenennen.</div>` : `<input id="lName" value="${esc(l.name)}">`}
     <div class="psub">Farbe</div>
-    <div class="pal">${PALETTE.map(c => `<button style="background:${c}" data-lc="${c}" class="${c === cur ? "sel" : ""}"></button>`).join("")}</div>
+    ${palHtml(cur, "data-lc")}
     <div class="btns">
       <button data-la="up"${i <= 0 ? " disabled style=\"opacity:.4\"" : ""}>↑ Nach oben</button>
       <button data-la="down"${i >= act.length - 1 ? " disabled style=\"opacity:.4\"" : ""}>↓ Nach unten</button>
@@ -1691,7 +1703,7 @@ function openListMenu(id, x, y){
 }
 function openPalette(listId, x, y){
   const cur = listColor(listId);
-  const el = showPop(`<div class="pal">${PALETTE.map(c => `<button style="background:${c}" data-c="${c}" class="${c === cur ? "sel" : ""}"></button>`).join("")}</div>`, x, y, "pal-pop");
+  const el = showPop(palHtml(cur, "data-c"), x, y, "pal-pop");
   S.popCtx = { type:"palette" };
   el.querySelectorAll("[data-c]").forEach(b => b.addEventListener("click", () => { S.prefs.colors[listId] = b.dataset.c; savePrefs(); closePop(); render(); }));
 }
@@ -1720,7 +1732,7 @@ function targetAt(x, y){
   const adR = $("#allday").getBoundingClientRect(), dhR = $("#dayhead").getBoundingClientRect(), scR = $("#scroller").getBoundingClientRect();
   if (inRect(adR,x,y) || inRect(dhR,x,y)) return { zone:"allday", day, date };
   if (inRect(scR,x,y)){
-    if (drag.kind === "deadline") return { zone:"allday", day, date };
+    if (drag.kind === "deadline" || (drag.kind === "task" && !isDL(drag.t) && isEvList(drag.t.listId))) return { zone:"allday", day, date };
     const gr = $("#grid").getBoundingClientRect();
     return { zone:"timed", day, date, start:clamp(snap((y - gr.top)/H()*60 - drag.grabMin), 0, 1440 - drag.dur) };
   }
