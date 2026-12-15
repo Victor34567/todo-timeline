@@ -55,7 +55,11 @@ a{color:#64d2ff}
 .mini{background:#0a84ff;color:#fff;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:600}
 .items{padding:1px 0 6px 18px}
 .lst.collapsed .items{display:none}
-.gsep{height:1px;background:#37373d;margin:6px 8px}
+.gsep{height:13px;margin:0 8px;position:relative}
+.gsep::before{content:"";position:absolute;left:0;right:0;top:6px;height:1px;background:#37373d}
+.gsep[data-gs]{cursor:grab}
+.gsep[data-gs]:hover::before{background:#7a7a84;height:2px}
+.grp.ldrag,.it.ldrag{opacity:.35}
 .it{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .it:hover{background:var(--hover)}
 .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -459,7 +463,7 @@ const S = {
   start:null, lastSync:null, loading:false, extOK:true, expand:null,
   events:[], evMap:new Map(), evRange:null, evState:"off",
   q:"", starOnly:false, stacks:{}, popCtx:null, lastPointer:"mouse",
-  prefs:{ colors:LS.get("colors",{}), hidden:LS.get("hidden",{}), collapsed:LS.get("collapsed",{}), lastList:LS.get("lastList",null), hideCal:LS.get("hideCal",false), order:LS.get("order",[]), archived:LS.get("archived",{}), nogroup:LS.get("nogroup",{}) },
+  prefs:{ colors:LS.get("colors",{}), hidden:LS.get("hidden",{}), collapsed:LS.get("collapsed",{}), lastList:LS.get("lastList",null), hideCal:LS.get("hideCal",false), order:LS.get("order",[]), archived:LS.get("archived",{}), nogroup:LS.get("nogroup",{}), torder:LS.get("torder",{}) },
   schedCache: LS.get("sched",{})
 };
 if (!NDAYS[S.view]) S.view = "week";
@@ -471,10 +475,10 @@ const nDays = () => NDAYS[S.view];
 function resetStart(anchor){ const a = anchor || new Date(); S.start = S.view === "week" ? monday(a) : new Date(a.getFullYear(), a.getMonth(), a.getDate()); }
 resetStart();
 const days = () => [...Array(nDays())].map((_,i) => ymd(addD(S.start,i)));
-const saveLocalPrefs = () => { ["colors","hidden","collapsed","lastList","hideCal","order","archived","nogroup"].forEach(k => LS.set(k, S.prefs[k])); };
+const saveLocalPrefs = () => { ["colors","hidden","collapsed","lastList","hideCal","order","archived","nogroup","torder"].forEach(k => LS.set(k, S.prefs[k])); };
 const savePrefs = () => { saveLocalPrefs(); schedulePrefsSync(); };
 /* Reihenfolge, Ausgeblendetes, Farben und Kalender-Sichtbarkeit werden zusätzlich bei Microsoft gespeichert, damit Laptop und Handy gleich aussehen */
-const PREFS_EXT = "com.vici.timeline.prefs", SYNC_KEYS = ["colors","hidden","order","archived","nogroup"];
+const PREFS_EXT = "com.vici.timeline.prefs", SYNC_KEYS = ["colors","hidden","order","archived","nogroup","torder"];
 let prefsT = null;
 function schedulePrefsSync(){
   if (!S.api || !S.api.savePrefs || !S.prefsHome) return;
@@ -944,19 +948,102 @@ function calRowHtml(){
 const NOGROUP_WORDS = new Set(["der","die","das","den","ein","eine","neue","neuer","neues","weitere","final","für","mit","bei","in","an","auf","zu","und","the","new"]);
 const groupWord = t => { const w = (t.title.toLowerCase().match(/[\p{L}\p{N}]+/u) || [""])[0]; return /^https?$/.test(w) || NOGROUP_WORDS.has(w) ? "" : w; };
 const sameGroup = (a, b) => a === b || (a.length >= 6 && b.length >= 6 && a.slice(0,6) === b.slice(0,6));
+const rawWord = t => (t.title.match(/[\p{L}\p{N}]+/u) || [""])[0];
+/* liefert [{ w:"ESF", ts:[…] }, …, { w:"", ts:[einzelne] }] */
 function groupTasks(ts){
-  const gs = [], rest = [];
+  const gs = [];
   ts.forEach(t => {
-    const w = groupWord(t); if (!w){ rest.push(t); return; }
-    const g = gs.find(g => sameGroup(g.w, w)); if (g) g.ts.push(t); else gs.push({ w, ts:[t] });
+    const w = groupWord(t); if (!w) return;
+    const g = gs.find(g => sameGroup(g.k, w)); if (g) g.ts.push(t); else gs.push({ k:w, ts:[t] });
   });
-  const big = gs.filter(g => g.ts.length > 1).map(g => g.ts), single = new Set([...rest, ...gs.filter(g => g.ts.length === 1).map(g => g.ts[0])]);
-  const last = ts.filter(t => single.has(t));
-  return last.length ? [...big, last] : big;
+  const big = gs.filter(g => g.ts.length > 1), inBig = new Set(big.flatMap(g => g.ts)), rest = ts.filter(t => !inBig.has(t));
+  const out = big.map(g => {
+    const n = {}; g.ts.forEach(t => { const w = rawWord(t); n[w] = (n[w] || 0) + 1; });
+    return { k:g.k, w:Object.keys(n).sort((a,b) => n[b] - n[a])[0], ts:g.ts };
+  });
+  return rest.length ? [...out, { k:"", w:"", ts:rest }] : out;
 }
+/* Eigene Reihenfolge pro Liste: kurze Schlüssel (Ende der Aufgaben-ID). Ohne eigene Reihenfolge gilt die Sortierung nach Datum, Neues kommt ans Ende. */
+const ordKey = id => String(id).replace(/=+$/, "").slice(-22);
+function sideTasks(listId, ts){
+  ts = (ts || [...S.tasks.values()].filter(t => !t.done && t.listId === listId)).sort(sortSide);
+  const o = S.prefs.torder[listId]; if (!Array.isArray(o)) return ts;
+  const ix = new Map(o.map((k,i) => [k,i])), pos = t => { const i = ix.get(ordKey(t.id)); return i === undefined ? 1e6 : i; };
+  return ts.sort((a,b) => pos(a) - pos(b));
+}
+const sideGroups = listId => { const ts = sideTasks(listId); return S.prefs.nogroup[listId] ? [{ k:"", w:"", ts }] : groupTasks(ts); };
+const sideFlat = listId => sideGroups(listId).flatMap(g => g.ts.map(t => t.id));
 function listItemsHtml(l, ts, fa){
-  if (fa || S.prefs.nogroup[l.id]) return ts.map(t => itemHtml(t)).join("");
-  return groupTasks(ts).map(g => g.map(t => itemHtml(t)).join("")).join('<div class="gsep"></div>');
+  const row = t => itemHtml(t);
+  if (fa) return ts.map(row).join("");
+  if (S.prefs.nogroup[l.id]) return `<div class="grp">${ts.map(row).join("")}</div>`;
+  return groupTasks(ts).map((g,i) => (i ? `<div class="gsep"${g.w ? ` data-gs="${esc(g.k)}" title="Strich ziehen verschiebt die Gruppe darunter"` : ""}></div>` : "") +
+    `<div class="grp" data-gk="${esc(g.k)}" data-gw="${esc(g.w)}">${g.ts.map(row).join("")}</div>`).join("");
+}
+/* Titel nach dem Ablegen: in eine Gruppe ziehen setzt deren Wort davor (ein altes Gruppenwort wird ersetzt),
+   aus einer Gruppe zu den einzelnen Aufgaben ziehen nimmt das Wort weg. */
+function dropTitle(t, listId, word){
+  if (S.prefs.nogroup[listId]) return t.title;
+  const w = groupWord(t), same = listId === t.listId;
+  if (word && w && sameGroup(w, word.toLowerCase())) return t.title;
+  let base = t.title;
+  if (same && w && !S.prefs.nogroup[listId] && sideGroups(listId).some(g => g.w && g.ts.some(x => x.id === t.id)))
+    base = t.title.replace(/^[^\p{L}\p{N}]*[\p{L}\p{N}]+[\s:,.\-–|>]*/u, "").trim() || t.title;
+  return word ? `${word} ${base}` : base;
+}
+function sideDropPos(box, y){
+  const t = drag.t, items = box.querySelector(".items"); if (!items || box.classList.contains("collapsed") || filterActive()) return null;
+  const rows = [...items.querySelectorAll(".grp .it")].filter(e => e.dataset.tid !== t.id);
+  if (!rows.length || y < items.getBoundingClientRect().top) return null;
+  let best = null;
+  rows.forEach(e => { const q = e.getBoundingClientRect(), c = (q.top + q.bottom)/2, d = Math.abs(y - c); if (!best || d < best.d) best = { d, e, q, after:y > c }; });
+  const list = box.dataset.lid, g = best.e.closest(".grp");
+  return { list, anchor:best.e.dataset.tid, after:best.after, lineY:best.after ? best.q.bottom : best.q.top, left:best.q.left, width:best.q.width, title:dropTitle(t, list, g.dataset.gw || "") };
+}
+const setTOrder = (l, o) => { if (o) S.prefs.torder[l] = o; else delete S.prefs.torder[l]; };
+function swapKey(l, a, b){ const o = S.prefs.torder[l]; if (Array.isArray(o)) S.prefs.torder[l] = o.map(k => k === ordKey(a) ? ordKey(b) : k); }
+function sideDrop(t, pos){
+  const id = t.id, to = pos.list, from = t.listId, oldTitle = t.title, same0 = to === from;
+  const cur = sideFlat(to), ids = cur.filter(x => x !== id), i = ids.indexOf(pos.anchor);
+  ids.splice(i < 0 ? ids.length : i + (pos.after ? 1 : 0), 0, id);
+  if (same0 && same(ids, cur) && pos.title === oldTitle){ render(); return; }
+  const prevTo = clone(S.prefs.torder[to]), prevFrom = clone(S.prefs.torder[from]), ren = pos.title !== oldTitle;
+  setTOrder(to, ids.map(ordKey));
+  if (same0){
+    savePrefs(); if (ren) renameTask(id, pos.title, true); render();
+    pushUndo(ren ? `Umbenannt in „${pos.title}“` : "Reihenfolge geändert", () => { setTOrder(to, prevTo); savePrefs(); if (ren) renameTask(id, oldTitle, true); render(); }, ren);
+    return;
+  }
+  t.title = pos.title;
+  const p = moveTask(id, to, true).then(nid => {
+    if (!nid){ const x = S.tasks.get(id); if (x) x.title = oldTitle; setTOrder(to, prevTo); render(); return null; }
+    swapKey(to, id, nid); savePrefs();
+    const x = S.tasks.get(nid); if (x && ren){ x.title = oldTitle; renameTask(nid, pos.title, true); } else render();
+    return nid;
+  });
+  pushUndo(`Nach „${listOf(to).name}“ verschoben${ren ? ` als „${pos.title}“` : ""}`, async () => {
+    const nid = await p; if (!nid) return;
+    setTOrder(to, prevTo); setTOrder(from, prevFrom);
+    const back = await moveTask(nid, from, true);
+    if (back){ swapKey(from, id, back); if (ren) renameTask(back, oldTitle, true); }
+    savePrefs(); render();
+  }, true);
+  return p;
+}
+/* Ganze Gruppe verschieben: am Strich über der Gruppe ziehen */
+function grpTarget(y){
+  const gs = [...$$(`#lists .lst[data-lid="${CSS.escape(ld.id)}"] .grp`)].filter(e => e.dataset.gw);
+  for (let i = 0; i < gs.length; i++){ const q = gs[i].getBoundingClientRect(); if (y < q.top + q.height/2) return { index:i, y:q.top - 6 }; }
+  return { index:gs.length, y:gs.length ? gs[gs.length - 1].getBoundingClientRect().bottom + 6 : 0 };
+}
+function grpDrop(d){
+  const gs = sideGroups(d.id), named = gs.filter(g => g.w), from = named.findIndex(g => g.k === d.grp); if (from < 0) return renderSidebar();
+  let to = d.tg.index; if (to > from) to--;
+  if (to === from) return renderSidebar();
+  const [m] = named.splice(from, 1); named.splice(to, 0, m);
+  const prev = clone(S.prefs.torder[d.id]);
+  setTOrder(d.id, [...named, ...gs.filter(g => !g.w)].flatMap(g => g.ts.map(t => ordKey(t.id)))); savePrefs(); renderSidebar();
+  pushUndo("Gruppe verschoben", () => { setTOrder(d.id, prev); savePrefs(); renderSidebar(); });
 }
 function renderSidebar(){
   const today = todayY(), fa = filterActive();
@@ -972,7 +1059,7 @@ function renderSidebar(){
   }
   let shown = 0;
   activeLists().forEach(l => {
-    const ts = open.filter(t => t.listId === l.id).sort(sortSide);
+    const ts = sideTasks(l.id, open.filter(t => t.listId === l.id));
     if (fa && !ts.length) return;
     shown += ts.length;
     const col = !fa && !!S.prefs.collapsed[l.id], hid = !!S.prefs.hidden[l.id];
@@ -1792,6 +1879,7 @@ function openListMenu(id, x, y){
       <button data-la="up"${i <= 0 ? " disabled style=\"opacity:.4\"" : ""}>↑ Nach oben</button>
       <button data-la="down"${i >= act.length - 1 ? " disabled style=\"opacity:.4\"" : ""}>↓ Nach unten</button>
       <button data-la="group">${S.prefs.nogroup[id] ? "Gruppen einschalten" : "Gruppen ausschalten"}</button>
+      ${S.prefs.torder[id] ? `<button data-la="bydate">Nach Datum sortieren</button>` : ""}
       <button data-la="arch">Ausblenden</button>
     </div>
     <div class="hint" style="margin-top:10px">Ausgeblendete Listen landen unten unter „Ausgeblendet“ und verschwinden aus dem Kalender. In To Do bleiben sie unverändert.</div>`, x, y, "plm");
@@ -1809,6 +1897,7 @@ function openListMenu(id, x, y){
     if (a.dataset.la === "up") moveList(id, -1);
     if (a.dataset.la === "down") moveList(id, 1);
     if (a.dataset.la === "group"){ if (S.prefs.nogroup[id]) delete S.prefs.nogroup[id]; else S.prefs.nogroup[id] = true; savePrefs(); renderSidebar(); openListMenu(id, x, y); }
+    if (a.dataset.la === "bydate"){ const prev = clone(S.prefs.torder[id]); setTOrder(id, null); savePrefs(); renderSidebar(); openListMenu(id, x, y); pushUndo("Nach Datum sortiert", () => { setTOrder(id, prev); savePrefs(); renderSidebar(); }, true); }
     if (a.dataset.la === "arch") setArchived(id, true);
   };
 }
@@ -1831,12 +1920,13 @@ const inRect = (r,x,y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bo
 const sidebarOpen = () => !$("#app").classList.contains("nosb");
 function targetAt(x, y){
   if (sidebarOpen() && inRect($("#sidebar").getBoundingClientRect(), x, y)){
-    let list = null;
+    let list = null, pos = null;
     if (drag && drag.kind === "task"){
       const el = document.elementFromPoint(x, y), box = el && el.closest(".lst[data-lid]");
       if (box && box.dataset.lid !== drag.t.listId) list = box.dataset.lid;
+      if (box && drag.origin === "side") pos = sideDropPos(box, y);
     }
-    return { zone:"side", list };
+    return { zone:"side", list, pos };
   }
   const day = dayIdxAt(x); if (day < 0) return null;
   const date = days()[day];
@@ -1852,7 +1942,10 @@ function targetAt(x, y){
 function showPreview(tg){
   const pv = $("#preview");
   $("#sidebar").classList.toggle("drop", !!tg && tg.zone === "side");
-  $("#sidebar").classList.toggle("tolist", !!tg && !!tg.list);
+  $("#sidebar").classList.toggle("tolist", !!tg && !!(tg.list || tg.pos || drag.origin === "side"));
+  const sp = tg && tg.pos, li = $("#ldInd"), gh = $("#ghost");
+  if (sp) Object.assign(li.style, { display:"block", left:sp.left + "px", width:sp.width + "px", top:(sp.lineY - 1) + "px" }); else li.style.display = "none";
+  const gt = sp ? sp.title : drag.t.title; if (gh.textContent !== gt) gh.textContent = gt;
   $$("#lists .lst.droplist").forEach(e => { if (!tg || e.dataset.lid !== tg.list) e.classList.remove("droplist"); });
   if (tg && tg.list){ const b = $(`#lists .lst[data-lid="${CSS.escape(tg.list)}"]`); if (b){ b.classList.add("droplist"); b.style.setProperty("--c", listColor(tg.list)); } }
   if (!tg || tg.zone === "side"){ pv.style.display = "none"; return; }
@@ -1868,12 +1961,19 @@ function showPreview(tg){
     pv.textContent = drag.kind === "deadline" ? "⚑ Abgabe" : drag.addBlock ? "Block · ganztägig" : "ganztägig";
   }
 }
-let autoScroll = 0;
-function edgeScroll(y){
+let autoScroll = 0, autoSide = 0;
+function edgeScroll(y, x){
+  const sr = $("#lists").getBoundingClientRect(), inS = sidebarOpen() && x >= sr.left && x <= sr.right && drag.origin === "side";
+  autoSide = !inS ? 0 : y < sr.top + 36 ? -9 : y > sr.bottom - 36 ? 9 : 0;
+  if (inS){ autoScroll = 0; return; }
   const r = $("#scroller").getBoundingClientRect();
   autoScroll = (y < r.top + 40 && y > r.top - 20) ? -12 : (y > r.bottom - 40 && y < r.bottom + 40) ? 12 : 0;
 }
 setInterval(() => {
+  if (drag && drag.started && autoSide){
+    $("#lists").scrollTop += autoSide;
+    if (drag.lastXY){ drag.tg = targetAt(...drag.lastXY); showPreview(drag.tg); }
+  }
   if (drag && drag.started && autoScroll){
     $("#scroller").scrollTop += autoScroll;
     if (drag.lastXY){ drag.tg = targetAt(...drag.lastXY); showPreview(drag.tg); }
@@ -1918,7 +2018,7 @@ function startDrag(x, y){
   if (popEl && popEl.contains(drag.el)){ popEl.style.visibility = "hidden"; popEl.style.pointerEvents = "none"; }
   else closePop();
   document.body.classList.add("dragging");
-  if (isNarrow() && drag.origin === "side" && sidebarOpen()) $("#app").classList.add("nosb");
+  if (drag.origin === "side" && drag.el) drag.el.classList.add("ldrag");
   const gh = $("#ghost"); gh.textContent = drag.t.title; gh.style.setProperty("--c", listColor(drag.t.listId)); gh.style.display = "block";
   moveGhost(x, y);
 }
@@ -1931,11 +2031,14 @@ function endDrag(){
   document.body.classList.remove("dragging");
   $("#ghost").style.display = "none"; $("#preview").style.display = "none"; $("#sidebar").classList.remove("drop", "tolist");
   $$("#lists .lst.droplist").forEach(e => e.classList.remove("droplist"));
-  autoScroll = 0;
+  $$("#lists .it.ldrag").forEach(e => e.classList.remove("ldrag"));
+  $("#ldInd").style.display = "none";
+  autoScroll = autoSide = 0;
 }
 function applyDrop(d, tg){
   const t = S.tasks.get(d.t.id);
   if (!t || !tg){ render(); return; }
+  if (d.kind === "task" && tg.zone === "side" && tg.pos) return sideDrop(t, tg.pos);
   if (d.kind === "task" && tg.zone === "side" && tg.list && tg.list !== t.listId) return moveTask(t.id, tg.list);
   if (d.kind === "block"){
     const sc = clone(t.sched), b = sc.blocks.find(x => x.id === d.bid); if (!b){ render(); return; }
@@ -1972,6 +2075,8 @@ document.addEventListener("pointerdown", e => {
   if (tgt.closest("#overlay,#toast,#fab")) return;
   const lg = !inPop && tgt.closest("[data-lgrip]");
   if (lg){ e.preventDefault(); ld = { id:lg.dataset.lgrip, x0:e.clientX, y0:e.clientY, started:false }; return; }
+  const gsp = !inPop && S.lastPointer === "mouse" && tgt.closest("[data-gs]");
+  if (gsp){ e.preventDefault(); ld = { id:gsp.closest(".lst").dataset.lid, grp:gsp.dataset.gs, x0:e.clientX, y0:e.clientY, started:false }; return; }
   swipe = (S.lastPointer !== "mouse" && tgt.closest("#cal,#mgrid") && !tgt.closest(".rz,.rza")) ? { x0:e.clientX, y0:e.clientY, t0:Date.now() } : null;
   if (inPop){
     const row = tgt.closest("[data-tid]");
@@ -2024,11 +2129,11 @@ function ldMove(e){
   if (!ld.started){
     if (Math.hypot(e.clientX - ld.x0, e.clientY - ld.y0) < 4) return;
     ld.started = true; document.body.classList.add("dragging");
-    const row = $(`#lists .lst[data-lid="${CSS.escape(ld.id)}"]`); if (row) row.classList.add("ldrag");
+    const row = $(`#lists .lst[data-lid="${CSS.escape(ld.id)}"]${ld.grp ? ` .grp[data-gk="${CSS.escape(ld.grp)}"]` : ""}`); if (row) row.classList.add("ldrag");
   }
   const box = $("#lists"), br = box.getBoundingClientRect();
   if (e.clientY < br.top + 30) box.scrollTop -= 10; else if (e.clientY > br.bottom - 30) box.scrollTop += 10;
-  ld.tg = ldTarget(e.clientY);
+  ld.tg = ld.grp ? grpTarget(e.clientY) : ldTarget(e.clientY);
   Object.assign($("#ldInd").style, { display:"block", left:(br.left + 10) + "px", width:(br.width - 20) + "px", top:(ld.tg.y - 1) + "px" });
 }
 function ldEnd(apply){
@@ -2037,6 +2142,7 @@ function ldEnd(apply){
   if (!d || !d.started){ return; }
   suppressClick = true; setTimeout(() => suppressClick = false, 50);
   if (!apply || !d.tg){ renderSidebar(); return; }
+  if (d.grp) return grpDrop(d);
   const ids = [...$$("#lists .lst[data-lid]")].map(r => r.dataset.lid);
   const from = ids.indexOf(d.id); if (from < 0){ renderSidebar(); return; }
   let to = d.tg.index; ids.splice(from, 1); if (to > from) to--;
@@ -2071,7 +2177,9 @@ window.addEventListener("pointermove", e => {
   if (!drag.moved && Math.hypot(e.clientX - drag.ax, e.clientY - drag.ay) > 6) drag.moved = true;
   moveGhost(e.clientX, e.clientY);
   drag.lastXY = [e.clientX, e.clientY];
-  edgeScroll(e.clientY);
+  /* Handy: Liste bleibt zum Sortieren offen und schließt, sobald der Finger rechts hinausfährt */
+  if (isNarrow() && drag.origin === "side" && sidebarOpen() && e.clientX > $("#sidebar").getBoundingClientRect().right - 6) $("#app").classList.add("nosb");
+  edgeScroll(e.clientY, e.clientX);
   drag.tg = targetAt(e.clientX, e.clientY); showPreview(drag.tg);
 });
 
