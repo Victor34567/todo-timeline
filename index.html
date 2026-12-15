@@ -205,10 +205,32 @@ body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webki
 .pop .btns button:hover{background:#3b3b41}
 .pop .btns .danger{color:#ff6b61}
 .pop .btns .primary{background:#0a84ff;color:#fff;font-weight:600}
-.pal{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;width:max-content}
+.pal{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;width:max-content}
 .pal button{width:26px;height:26px;border-radius:7px}
 .pal button.sel{outline:2px solid #fff;outline-offset:2px}
 .pop.pal-pop{width:auto}
+.pop .btns .calb{display:inline-flex;align-items:center;gap:6px}
+.pop .btns .calb.on{background:#45454c}
+.calb svg{width:13px;height:13px;flex:none}
+.pop.mcal{width:284px;z-index:65;user-select:none;-webkit-user-select:none}
+.mcal .mh{display:flex;align-items:center;gap:4px;margin-bottom:8px}
+.mcal .mh b{flex:1;font-size:14px;font-weight:700;padding-left:4px;white-space:nowrap}
+.mcal .mh b span{color:var(--muted);font-weight:500}
+.mcal .mh button{height:28px;min-width:28px;border-radius:8px;background:#313136;color:#ececef;font-size:12px;font-weight:600;padding:0 8px}
+.mcal .mh button:hover{background:#3b3b41}
+.mcal .mg{display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px}
+.mcal .mg i{font-style:normal;font-size:11px;font-weight:600;color:var(--muted);text-align:center;padding:2px 0 4px}
+.mcal .mg button{height:32px;font-size:13px;font-weight:500;color:#ececef;display:grid;place-items:center;border-radius:8px;padding:0}
+.mcal .mg button span{width:28px;height:28px;border-radius:50%;display:grid;place-items:center}
+.mcal .mg button:hover span{background:#3b3b41}
+.mcal .mg .we{color:#a5a5ad}
+.mcal .mg .out{color:#5c5c63}
+.mcal .mg .in{background:color-mix(in srgb,var(--c) 24%,transparent);border-radius:0}
+.mcal .mg .in.a{border-radius:8px 0 0 8px}
+.mcal .mg .in.z{border-radius:0 8px 8px 0}
+.mcal .mg .in.a.z{border-radius:8px}
+.mcal .mg .sel span,.mcal .mg .sel:hover span{box-shadow:inset 0 0 0 2px var(--c);font-weight:700;color:#fff}
+.mcal .mg .now1 span,.mcal .mg .now1:hover span{background:var(--red);color:#fff;font-weight:700}
 .hint{font-size:12px;color:var(--muted)}
 
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#2f2f34;border:1px solid #444;border-radius:11px;padding:9px 14px;z-index:90;display:none;align-items:center;gap:14px;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.4)}
@@ -409,8 +431,8 @@ const LS = {
 
 /* ================= Colors ================= */
 /* Nach Farbton sortiert, benachbarte Farben sind für das Auge etwa gleich weit auseinander (OKLab). Neutrale am Ende. */
-const COLORS = [["Rot","#ff453a"],["Orange","#ff9f0a"],["Gelb","#fad00a"],["Hellgrün","#a5da38"],["Grün","#34c759"],["Türkis","#41decb"],["Hellblau","#34b4e8"],
-  ["Blau","#0a84ff"],["Indigo","#765be8"],["Lila","#bf5af2"],["Pink","#f25cac"],["Braun","#a47e59"],["Grau","#8e8e93"],["Weiß","#f5f5f7"]];
+const COLORS = [["Rot","#ff375f"],["Rotorange","#f96905"],["Orange","#ff9f0a"],["Gelb","#fad00a"],["Hellgrün","#a5da38"],["Grün","#34c759"],["Türkis","#41decb"],["Hellblau","#34b4e8"],
+  ["Blau","#0a84ff"],["Indigo","#765be8"],["Lila","#bf5af2"],["Pink","#f156bb"],["Braun","#a47e59"],["Grau","#8e8e93"],["Hellgrau","#c6c6cb"],["Weiß","#f5f5f7"]];
 /* Schon gewählte Farben bleiben exakt erhalten. Ist eine nicht in der Palette, steht sie als zusätzliches Feld am Ende. */
 const palHtml = (cur, attr) => `<div class="pal">${(COLORS.some(x => x[1] === cur) ? COLORS : [...COLORS, ["Aktuell", cur]]).map(([n,c]) => `<button style="background:${c}" ${attr}="${c}" title="${n}" aria-label="${n}" class="${c === cur ? "sel" : ""}"></button>`).join("")}</div>`;
 /* Event-Listen (Name endet auf „Events“, z.B. „Privat | Events“) sind immer ganztägig */
@@ -476,7 +498,8 @@ const EXT_FULL = "Microsoft.OutlookServices.OpenTypeExtension." + EXT;
 const XF = `extensions($filter=id eq '${EXT_FULL}')`;
 const isOurExt = x => x.extensionName === EXT || String(x.id || "").endsWith("." + EXT) || x.id === EXT;
 const listOf = id => S.lists.find(l => l.id === id) || { id, name:"", dc:"#8e8e93" };
-const listColor = id => S.prefs.colors[id] || listOf(id).dc || "#8e8e93";
+/* #ff453a war kurz das einzige Rot in der Auswahl und wird als das ursprüngliche Rot angezeigt */
+const listColor = id => { const c = S.prefs.colors[id] || listOf(id).dc || "#8e8e93"; return c === "#ff453a" ? "#ff375f" : c; };
 const isEvList = id => EV_RE.test(listOf(id).name);
 
 /* ================= Placement ================= */
@@ -1442,14 +1465,15 @@ async function loadEvents(force){
 }
 
 /* ================= Popovers ================= */
-let popEl = null;
+let popEl = null, calPop = null, calCtx = null;
 function flushTitle(){
   if (popEl && S.popCtx && S.popCtx.type === "task"){ const i = popEl.querySelector("#pTitle"); if (i) renameTask(S.popCtx.id, i.value); }
   if (popEl && S.popCtx && S.popCtx.type === "list"){ const i = popEl.querySelector("#lName"); if (i) renameList(S.popCtx.id, i.value); }
 }
-function closePop(){ flushTitle(); if (popEl){ popEl.remove(); popEl = null; } S.popCtx = null; }
+function closePop(){ closeCal(); flushTitle(); if (popEl){ popEl.remove(); popEl = null; } S.popCtx = null; }
 function hideToast(){ $("#toast").style.display = "none"; }
 function showPop(html, x, y, cls){
+  closeCal();
   flushTitle();
   if (isNarrow()) hideToast();
   if (popEl) popEl.remove();
@@ -1501,6 +1525,7 @@ function detailsHtml(t, bid){
     <button data-pa="done">${t.done ? "↺ Wieder öffnen" : "✓ Erledigt"}</button>
     ${p && p.kind === "timed" ? `<button data-pa="allday">Ganztägig</button>` : ""}
     ${p && p.kind === "allday" && !isEvList(t.listId) ? `<button data-pa="timed">Mit Uhrzeit</button>` : ""}
+    <button data-pa="cal" class="calb${calPop ? " on" : ""}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="1.8" y="3" width="12.4" height="11.2" rx="2.4"/><path d="M2 6.8h12M5.2 1.4v3M10.8 1.4v3"/></svg>Kalender</button>
     ${p ? `<button data-pa="unplan">Aus Kalender</button>` : ""}
     ${!dl && !p ? `<button data-pa="today">Heute einplanen</button>` : ""}
     ${dl ? `<button data-pa="undl">Deadline entfernen</button>` : `<button data-pa="setdl">⚑ Deadline setzen</button>`}
@@ -1541,6 +1566,8 @@ function bindDetails(){
 function detailAction(id, a){
   const t = S.tasks.get(id); if (!t) return;
   if (a === "close") return closePop();
+  if (a === "cal") return calPop ? closeCal() : openCal(id, S.popCtx.bid);
+  closeCal();
   if (a === "star") return toggleStar(id);
   if (a === "done") return toggleDone(id);
   if (a === "allday") return setPlacement(id, t.due, null, "Ganztägig", { toast:true });
@@ -1554,6 +1581,69 @@ function detailAction(id, a){
   if (a === "setdl") return toDeadline(id);
   if (a === "undl") return fromDeadline(id);
   if (a === "del") return deleteTask(id);
+}
+/* ---- Mini-Kalender in den Aufgabendetails: Tag anklicken verschiebt die Aufgabe, Uhrzeit und Dauer bleiben ---- */
+function closeCal(){
+  if (!calPop) return;
+  calPop.remove(); calPop = null; calCtx = null;
+  const b = popEl && popEl.querySelector(".calb"); if (b) b.classList.remove("on");
+}
+function calRange(t, bid){
+  if (isDL(t)){ const b = bid && t.sched.blocks.find(x => x.id === bid), d = b ? b.date : t.due; return d ? [d, d] : null; }
+  const p = normPlace(t); return p ? (p.kind === "timed" ? [p.date, p.date] : [p.from, p.to]) : null;
+}
+function openCal(id, bid){
+  const t = S.tasks.get(id); if (!t || !popEl) return;
+  const rg = calRange(t, bid), base = pd(rg ? rg[0] : todayY());
+  calCtx = { id, bid, m:new Date(base.getFullYear(), base.getMonth(), 1) };
+  const r = popEl.getBoundingClientRect(), btn = popEl.querySelector(".calb");
+  calPop = document.createElement("div"); calPop.className = "pop mcal";
+  document.body.appendChild(calPop); drawCal();
+  if (btn) btn.classList.add("on");
+  const c = calPop.getBoundingClientRect(), b = btn ? btn.getBoundingClientRect() : r;
+  const left = r.right + 8 + c.width <= innerWidth - 8 ? r.right + 8 : r.left - 8 - c.width >= 8 ? r.left - 8 - c.width : clamp(b.left, 8, innerWidth - c.width - 8);
+  calPop.style.left = left + "px";
+  calPop.style.top = clamp(b.bottom - c.height + 40, 8, innerHeight - c.height - 8) + "px";
+  calPop.onclick = e => {
+    const n = e.target.closest("[data-cm]");
+    if (n) return calNav(+n.dataset.cm);
+    const d = e.target.closest("[data-cd]"); if (d) pickCalDay(d.dataset.cd);
+  };
+}
+function calNav(n){
+  const now = new Date(), m = calCtx.m;
+  calCtx.m = n ? new Date(m.getFullYear(), m.getMonth() + n, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
+  drawCal();
+}
+function drawCal(){
+  const t = S.tasks.get(calCtx.id); if (!t) return closeCal();
+  const m = calCtx.m, g0 = monday(m), today = todayY(), rg = calRange(t, calCtx.bid);
+  calPop.style.setProperty("--c", listColor(t.listId));
+  let h = `<div class="mh"><b>${MONTHS[m.getMonth()]} <span>${m.getFullYear()}</span></b><button data-cm="-1" title="Voriger Monat">‹</button><button data-cm="0">Heute</button><button data-cm="1" title="Nächster Monat">›</button></div><div class="mg">`;
+  h += [1,2,3,4,5,6,0].map(i => `<i>${WD[i]}</i>`).join("");
+  for (let i = 0; i < 42; i++){
+    const d = addD(g0, i), y = ymd(d), cls = [];
+    if (d.getMonth() !== m.getMonth()) cls.push("out"); else if (d.getDay() % 6 === 0) cls.push("we");
+    if (y === today) cls.push("now1");
+    if (rg && y >= rg[0] && y <= rg[1]){
+      if (rg[0] === rg[1]) cls.push("sel");
+      else { cls.push("in"); if (y === rg[0] || d.getDay() === 1) cls.push("a"); if (y === rg[1] || d.getDay() === 0) cls.push("z"); }
+    }
+    h += `<button data-cd="${y}" class="${cls.join(" ")}"><span>${d.getDate()}</span></button>`;
+  }
+  const txt = !isDL(t) ? "" : calCtx.bid ? "Verschiebt diesen Arbeitsblock." : "Verschiebt die Abgabe.";
+  calPop.innerHTML = h + `</div>${txt ? `<div class="hint" style="margin-top:8px">${txt}</div>` : ""}`;
+}
+function pickCalDay(y){
+  const { id, bid } = calCtx, t = S.tasks.get(id); closeCal(); if (!t) return;
+  if (isDL(t)){
+    if (!bid) return setPlacement(id, y, t.sched, `Abgabe am ${fmtDay(y)}`, { toast:true });
+    const sc = clone(t.sched), b = sc.blocks.find(x => x.id === bid); if (!b) return;
+    b.date = y; return setPlacement(id, t.due, sc, `Block auf ${fmtDay(y)} verschoben`, { toast:true });
+  }
+  const p = normPlace(t), label = `${p ? "Verschoben auf" : "Eingeplant am"} ${fmtDay(y)}`;
+  if (p && p.kind === "allday" && p.from < p.to) return setPlacement(id, addY(y, diffD(p.from, p.to)), { mode:"allday", from:y }, label, { toast:true });
+  setPlacement(id, y, p && p.kind === "timed" ? t.sched : null, label, { toast:true });
 }
 function refreshPop(focusAdd){
   if (!popEl || !S.popCtx) return;
@@ -1851,7 +1941,9 @@ function applyDrop(d, tg){
 document.addEventListener("pointerdown", e => {
   S.lastPointer = e.pointerType || "mouse";
   const tgt = e.target;
+  if (calPop && calPop.contains(tgt)) return;
   const inPop = !!(popEl && popEl.contains(tgt));
+  if (calPop && inPop && !tgt.closest(".calb")) closeCal();
   let closedPop = false;
   if (popEl && !inPop && !tgt.closest("#lateBtn")){ closePop(); closedPop = true; S.popTapClose = Date.now(); }
   if (S.lastPointer === "mouse" && e.button !== 0) return;
@@ -2034,6 +2126,10 @@ document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "z" || e.key === "Z")){
     if (e.target.matches("input,textarea")) return;
     e.preventDefault(); undo(); return;
+  }
+  if (calPop && !e.ctrlKey && !e.metaKey && !e.altKey){
+    if (e.key === "Escape"){ closeCal(); return; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight"){ e.preventDefault(); calNav(e.key === "ArrowLeft" ? -1 : 1); return; }
   }
   if (e.target.matches("input,select,textarea")){ if (e.key === "Escape") e.target.blur(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
