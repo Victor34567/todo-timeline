@@ -409,11 +409,10 @@ const LS = {
 
 /* ================= Colors ================= */
 /* Nach Farbton sortiert, benachbarte Farben sind für das Auge etwa gleich weit auseinander (OKLab). Neutrale am Ende. */
-const COLORS = [["Rot","#ff453a"],["Orange","#fc8d24"],["Gelb","#fbc81c"],["Hellgrün","#96d43a"],["Grün","#18b75b"],["Türkis","#39d5bd"],["Hellblau","#36baf7"],
-  ["Blau","#2989fa"],["Indigo","#6c52e3"],["Lila","#b665e9"],["Pink","#ef5aaa"],["Braun","#a47e59"],["Grau","#8e8e93"],["Weiß","#f5f5f7"]];
-/* Gespeicherte Farben der alten Palette (auch vom To-Do-Connector gesetzt) auf die neuen abbilden */
-const OLD_COLORS = {"#34c759":"#18b75b","#ffd60a":"#fbc81c","#0a84ff":"#2989fa","#ff9f0a":"#fc8d24","#bf5af2":"#b665e9","#64d2ff":"#36baf7","#ff375f":"#ef5aaa","#30d5c8":"#39d5bd","#ac8e68":"#a47e59","#5e5ce6":"#6c52e3"};
-const palHtml = (cur, attr) => `<div class="pal">${COLORS.map(([n,c]) => `<button style="background:${c}" ${attr}="${c}" title="${n}" aria-label="${n}" class="${c === cur ? "sel" : ""}"></button>`).join("")}</div>`;
+const COLORS = [["Rot","#ff453a"],["Orange","#ff9f0a"],["Gelb","#fad00a"],["Hellgrün","#a5da38"],["Grün","#34c759"],["Türkis","#41decb"],["Hellblau","#34b4e8"],
+  ["Blau","#0a84ff"],["Indigo","#765be8"],["Lila","#bf5af2"],["Pink","#f25cac"],["Braun","#a47e59"],["Grau","#8e8e93"],["Weiß","#f5f5f7"]];
+/* Schon gewählte Farben bleiben exakt erhalten. Ist eine nicht in der Palette, steht sie als zusätzliches Feld am Ende. */
+const palHtml = (cur, attr) => `<div class="pal">${(COLORS.some(x => x[1] === cur) ? COLORS : [...COLORS, ["Aktuell", cur]]).map(([n,c]) => `<button style="background:${c}" ${attr}="${c}" title="${n}" aria-label="${n}" class="${c === cur ? "sel" : ""}"></button>`).join("")}</div>`;
 /* Event-Listen (Name endet auf „Events“, z.B. „Privat | Events“) sind immer ganztägig */
 const EV_RE = /(^|[\s|])events?\s*$/i;
 function defaultColor(l, idx){
@@ -477,7 +476,7 @@ const EXT_FULL = "Microsoft.OutlookServices.OpenTypeExtension." + EXT;
 const XF = `extensions($filter=id eq '${EXT_FULL}')`;
 const isOurExt = x => x.extensionName === EXT || String(x.id || "").endsWith("." + EXT) || x.id === EXT;
 const listOf = id => S.lists.find(l => l.id === id) || { id, name:"", dc:"#8e8e93" };
-const listColor = id => { const c = String(S.prefs.colors[id] || listOf(id).dc || "#8e8e93").toLowerCase(); return OLD_COLORS[c] || c; };
+const listColor = id => S.prefs.colors[id] || listOf(id).dc || "#8e8e93";
 const isEvList = id => EV_RE.test(listOf(id).name);
 
 /* ================= Placement ================= */
