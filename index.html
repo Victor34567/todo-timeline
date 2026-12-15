@@ -55,6 +55,7 @@ a{color:#64d2ff}
 .mini{background:#0a84ff;color:#fff;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:600}
 .items{padding:1px 0 6px 18px}
 .lst.collapsed .items{display:none}
+.gsep{height:1px;background:#37373d;margin:6px 8px}
 .it{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .it:hover{background:var(--hover)}
 .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -458,7 +459,7 @@ const S = {
   start:null, lastSync:null, loading:false, extOK:true, expand:null,
   events:[], evMap:new Map(), evRange:null, evState:"off",
   q:"", starOnly:false, stacks:{}, popCtx:null, lastPointer:"mouse",
-  prefs:{ colors:LS.get("colors",{}), hidden:LS.get("hidden",{}), collapsed:LS.get("collapsed",{}), lastList:LS.get("lastList",null), hideCal:LS.get("hideCal",false), order:LS.get("order",[]), archived:LS.get("archived",{}) },
+  prefs:{ colors:LS.get("colors",{}), hidden:LS.get("hidden",{}), collapsed:LS.get("collapsed",{}), lastList:LS.get("lastList",null), hideCal:LS.get("hideCal",false), order:LS.get("order",[]), archived:LS.get("archived",{}), nogroup:LS.get("nogroup",{}) },
   schedCache: LS.get("sched",{})
 };
 if (!NDAYS[S.view]) S.view = "week";
@@ -470,10 +471,10 @@ const nDays = () => NDAYS[S.view];
 function resetStart(anchor){ const a = anchor || new Date(); S.start = S.view === "week" ? monday(a) : new Date(a.getFullYear(), a.getMonth(), a.getDate()); }
 resetStart();
 const days = () => [...Array(nDays())].map((_,i) => ymd(addD(S.start,i)));
-const saveLocalPrefs = () => { ["colors","hidden","collapsed","lastList","hideCal","order","archived"].forEach(k => LS.set(k, S.prefs[k])); };
+const saveLocalPrefs = () => { ["colors","hidden","collapsed","lastList","hideCal","order","archived","nogroup"].forEach(k => LS.set(k, S.prefs[k])); };
 const savePrefs = () => { saveLocalPrefs(); schedulePrefsSync(); };
 /* Reihenfolge, Ausgeblendetes, Farben und Kalender-Sichtbarkeit werden zusätzlich bei Microsoft gespeichert, damit Laptop und Handy gleich aussehen */
-const PREFS_EXT = "com.vici.timeline.prefs", SYNC_KEYS = ["colors","hidden","order","archived"];
+const PREFS_EXT = "com.vici.timeline.prefs", SYNC_KEYS = ["colors","hidden","order","archived","nogroup"];
 let prefsT = null;
 function schedulePrefsSync(){
   if (!S.api || !S.api.savePrefs || !S.prefsHome) return;
@@ -938,6 +939,25 @@ function calRowHtml(){
   return `<div class="sb-sep"></div><div class="lst${S.prefs.hideCal ? " hiddencal" : ""}"><div class="lst-row" style="cursor:default">
     <span class="caret" style="visibility:hidden">▼</span><span class="sw" style="--c:#8e8e93"></span><span class="lst-name">Outlook-Kalender</span>${right}</div></div>`;
 }
+/* Gruppen in einer Liste: Aufgaben mit gleichem ersten Wort stehen zusammen, dazwischen ein Strich.
+   Groß/klein ist egal, Wörter mit gleichen ersten 6 Buchstaben zählen als gleich (Chinese, Chinesisch). Einzelne kommen ans Ende. */
+const NOGROUP_WORDS = new Set(["der","die","das","den","ein","eine","neue","neuer","neues","weitere","final","für","mit","bei","in","an","auf","zu","und","the","new"]);
+const groupWord = t => { const w = (t.title.toLowerCase().match(/[\p{L}\p{N}]+/u) || [""])[0]; return /^https?$/.test(w) || NOGROUP_WORDS.has(w) ? "" : w; };
+const sameGroup = (a, b) => a === b || (a.length >= 6 && b.length >= 6 && a.slice(0,6) === b.slice(0,6));
+function groupTasks(ts){
+  const gs = [], rest = [];
+  ts.forEach(t => {
+    const w = groupWord(t); if (!w){ rest.push(t); return; }
+    const g = gs.find(g => sameGroup(g.w, w)); if (g) g.ts.push(t); else gs.push({ w, ts:[t] });
+  });
+  const big = gs.filter(g => g.ts.length > 1).map(g => g.ts), single = new Set([...rest, ...gs.filter(g => g.ts.length === 1).map(g => g.ts[0])]);
+  const last = ts.filter(t => single.has(t));
+  return last.length ? [...big, last] : big;
+}
+function listItemsHtml(l, ts, fa){
+  if (fa || S.prefs.nogroup[l.id]) return ts.map(t => itemHtml(t)).join("");
+  return groupTasks(ts).map(g => g.map(t => itemHtml(t)).join("")).join('<div class="gsep"></div>');
+}
 function renderSidebar(){
   const today = todayY(), fa = filterActive();
   const open = [...S.tasks.values()].filter(t => !t.done && (!fa || matches(t)));
@@ -965,7 +985,7 @@ function renderSidebar(){
         <button class="lmenu" data-lmenu="${esc(l.id)}" title="Liste bearbeiten">⋯</button>
         <button class="eye" data-eye="${esc(l.id)}" title="${hid ? "Im Kalender zeigen" : "Im Kalender ausblenden"}">${hid ? "◌" : "◉"}</button>
       </div>
-      <div class="items">${ts.map(t => itemHtml(t)).join("")}
+      <div class="items">${listItemsHtml(l, ts, fa)}
         ${fa ? "" : `<div class="addrow"><input data-add="${esc(l.id)}" placeholder="+ Aufgabe hinzufügen"></div>`}
       </div></div>`;
   });
@@ -1771,6 +1791,7 @@ function openListMenu(id, x, y){
     <div class="btns">
       <button data-la="up"${i <= 0 ? " disabled style=\"opacity:.4\"" : ""}>↑ Nach oben</button>
       <button data-la="down"${i >= act.length - 1 ? " disabled style=\"opacity:.4\"" : ""}>↓ Nach unten</button>
+      <button data-la="group">${S.prefs.nogroup[id] ? "Gruppen einschalten" : "Gruppen ausschalten"}</button>
       <button data-la="arch">Ausblenden</button>
     </div>
     <div class="hint" style="margin-top:10px">Ausgeblendete Listen landen unten unter „Ausgeblendet“ und verschwinden aus dem Kalender. In To Do bleiben sie unverändert.</div>`, x, y, "plm");
@@ -1787,6 +1808,7 @@ function openListMenu(id, x, y){
     const a = tg.closest("[data-la]"); if (!a || a.disabled) return;
     if (a.dataset.la === "up") moveList(id, -1);
     if (a.dataset.la === "down") moveList(id, 1);
+    if (a.dataset.la === "group"){ if (S.prefs.nogroup[id]) delete S.prefs.nogroup[id]; else S.prefs.nogroup[id] = true; savePrefs(); renderSidebar(); openListMenu(id, x, y); }
     if (a.dataset.la === "arch") setArchived(id, true);
   };
 }
