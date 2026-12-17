@@ -62,6 +62,8 @@ a{color:#64d2ff}
 .gsep[data-gs]{cursor:grab}
 .gsep[data-gs]:hover::before{background:#7a7a84;height:2px}
 .grp.ldrag,.it.ldrag{opacity:.35}
+.it.picked,.pr.picked{background:color-mix(in srgb,var(--c) 22%,transparent);box-shadow:inset 0 0 0 1.5px var(--c)}
+.blk.picked,.bar.picked{outline:2px solid #fff;outline-offset:-1px}
 .it{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .it:hover{background:var(--hover)}
 .it .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -175,7 +177,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 @media (max-width:380px){ #viewSeg button{padding:0 7px} #topbar .ib{min-width:30px;padding:0 4px} }
 #ghost{position:fixed;pointer-events:none;z-index:70;padding:5px 9px;border-radius:7px;font-size:12px;font-weight:600;
   background:color-mix(in srgb,var(--c) 38%,#1d1d20);border:1px solid var(--c);box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:none}
-#preview{position:fixed;pointer-events:none;z-index:40;border:2px dashed var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 14%,transparent);display:none;font-size:11px;font-weight:600;padding:2px 6px;color:#fff;overflow:hidden;white-space:nowrap}
+#preview,.pvx{position:fixed;pointer-events:none;z-index:40;border:2px dashed var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 14%,transparent);display:none;font-size:11px;font-weight:600;padding:2px 6px;color:#fff;overflow:hidden;white-space:nowrap}
 body.dragging,body.dragging *{cursor:grabbing !important;user-select:none;-webkit-user-select:none}
 #sidebar.drop{box-shadow:inset 0 0 0 2px #ffffff40}
 #sidebar.drop.tolist{box-shadow:none}
@@ -925,7 +927,7 @@ function chipFor(t){
   return `<span class="chip${!t.done && t.due < today ? " late" : ""}">${txt}</span>`;
 }
 function itemHtml(t, origin = "side"){
-  return `<div class="it${t.done?" done":""}${dlSoon(t) ? " soon" : ""}" data-tid="${esc(t.id)}" data-kind="task" data-origin="${origin}" style="--c:${listColor(t.listId)}">
+  return `<div class="it${t.done?" done":""}${dlSoon(t) ? " soon" : ""}${pk(t.id, null, "task")}" data-tid="${esc(t.id)}" data-kind="task" data-origin="${origin}" style="--c:${listColor(t.listId)}">
     <span class="chk" data-chk="${esc(t.id)}"></span><span class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</span>${stepsBadge(t)}${chipFor(t)}</div>`;
 }
 function sortSide(a,b){
@@ -995,12 +997,12 @@ function dropTitle(t, listId, word){
 }
 function sideDropPos(box, y){
   const t = drag.t, items = box.querySelector(".items"); if (!items || box.classList.contains("collapsed") || filterActive()) return null;
-  const rows = [...items.querySelectorAll(".grp .it")].filter(e => e.dataset.tid !== t.id);
+  const rows = [...items.querySelectorAll(".grp .it")].filter(e => e.dataset.tid !== t.id && !(drag.multi && PICK.has(e.dataset.tid)));
   if (!rows.length || y < items.getBoundingClientRect().top) return null;
   let best = null;
   rows.forEach(e => { const q = e.getBoundingClientRect(), c = (q.top + q.bottom)/2, d = Math.abs(y - c); if (!best || d < best.d) best = { d, e, q, after:y > c }; });
   const list = box.dataset.lid, g = best.e.closest(".grp");
-  return { list, anchor:best.e.dataset.tid, after:best.after, lineY:best.after ? best.q.bottom : best.q.top, left:best.q.left, width:best.q.width, title:dropTitle(t, list, g.dataset.gw || "") };
+  return { list, word:g.dataset.gw || "", anchor:best.e.dataset.tid, after:best.after, lineY:best.after ? best.q.bottom : best.q.top, left:best.q.left, width:best.q.width, title:dropTitle(t, list, g.dataset.gw || "") };
 }
 const setTOrder = (l, o) => { if (o) S.prefs.torder[l] = o; else delete S.prefs.torder[l]; };
 function swapKey(l, a, b){ const o = S.prefs.torder[l]; if (Array.isArray(o)) S.prefs.torder[l] = o.map(k => k === ordKey(a) ? ordKey(b) : k); }
@@ -1144,15 +1146,15 @@ function barHtml(it, d0, dN, today, fa){
   const t = it.t, c = listColor(t.listId), dim = fa && !matches(t) ? " dim" : "";
   const late = !t.done && t.due && t.due < today;
   if (it.type === "dl"){
-    return `<div class="bar dl${t.done ? " done" : ""}${late ? " late" : ""}${dlSoon(t) ? " soon" : ""}${dim}" data-tid="${esc(t.id)}" data-kind="deadline" data-origin="allday" style="--c:${c};${pos}" title="Abgabe: ${esc(t.title)}">
+    return `<div class="bar dl${t.done ? " done" : ""}${late ? " late" : ""}${dlSoon(t) ? " soon" : ""}${dim}${pk(t.id, null, "deadline")}" data-tid="${esc(t.id)}" data-kind="deadline" data-origin="allday" style="--c:${c};${pos}" title="Abgabe: ${esc(t.title)}">
       <span class="chk" data-chk="${esc(t.id)}"></span><span class="flag">⚑</span><span class="t">${esc(t.title)}</span></div>`;
   }
   if (it.type === "blk"){
     const b = it.b, after = t.due && b.date > t.due;
-    return `<div class="bar blkb${b.done || t.done ? " done" : ""}${after ? " afterdl" : ""}${dim}" data-tid="${esc(t.id)}" data-bid="${esc(b.id)}" data-kind="block" data-origin="allday" style="--c:${c};${pos}" title="${esc(t.title)}${t.due ? " · Abgabe " + fmtDay(t.due) : ""}">
+    return `<div class="bar blkb${b.done || t.done ? " done" : ""}${after ? " afterdl" : ""}${dim}${pk(t.id, b.id, "block")}" data-tid="${esc(t.id)}" data-bid="${esc(b.id)}" data-kind="block" data-origin="allday" style="--c:${c};${pos}" title="${esc(t.title)}${t.due ? " · Abgabe " + fmtDay(t.due) : ""}">
       <span class="chk sq" data-bchk="${esc(t.id)}|${esc(b.id)}"></span><span class="t">${esc(t.title)}</span></div>`;
   }
-  return `<div class="bar${t.done ? " done" : ""}${t.tmp ? " tmp" : ""}${cl}${late ? " late" : ""}${dim}" data-tid="${esc(t.id)}" data-kind="task" data-origin="allday" style="--c:${c};${pos}" title="${esc(t.title)}">
+  return `<div class="bar${t.done ? " done" : ""}${t.tmp ? " tmp" : ""}${cl}${late ? " late" : ""}${dim}${pk(t.id, null, "task")}" data-tid="${esc(t.id)}" data-kind="task" data-origin="allday" style="--c:${c};${pos}" title="${esc(t.title)}">
     <span class="chk" data-chk="${esc(t.id)}"></span><span class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</span>${it.p.to <= dN ? `<span class="rza" data-rza="${esc(t.id)}"></span>` : ""}</div>`;
 }
 
@@ -1243,12 +1245,12 @@ function blockHtml(it, colW, HH, fa){
   const rzc = ht < 36 ? "rz short" : "rz";
   if (it.type === "blk"){
     const b = it.b, after = t.due && b.date > t.due;
-    return `<div class="blk blkb${b.done || t.done ? " done" : ""}${cls}${after ? " afterdl" : ""}${dim}" data-tid="${esc(t.id)}" data-bid="${esc(b.id)}" data-kind="block" data-origin="timed" style="--c:${c};${geo}" title="${esc(t.title)}${t.due ? " · Abgabe " + fmtDay(t.due) : ""}">
+    return `<div class="blk blkb${b.done || t.done ? " done" : ""}${cls}${after ? " afterdl" : ""}${dim}${pk(t.id, b.id, "block")}" data-tid="${esc(t.id)}" data-bid="${esc(b.id)}" data-kind="block" data-origin="timed" style="--c:${c};${geo}" title="${esc(t.title)}${t.due ? " · Abgabe " + fmtDay(t.due) : ""}">
       <div class="r1"><span class="chk sq" data-bchk="${esc(t.id)}|${esc(b.id)}"></span><span class="t">${esc(t.title)}</span></div>
       ${showTm ? `<div class="tm">${tm}${t.due ? ` · <span class="dlh${dlSoon(t) ? " soon" : ""}">⚑ ${fmtDay(t.due)}</span>` : ""}</div>` : ""}${stk}<span class="${rzc}" data-rz="${esc(t.id)}" data-rzb="${esc(b.id)}"></span></div>`;
   }
   const stp = t.steps && t.steps.length ? ` · ${t.steps.filter(s => s.done).length}/${t.steps.length}` : "";
-  return `<div class="blk${t.done ? " done" : ""}${t.tmp ? " tmp" : ""}${cls}${dim}" data-tid="${esc(t.id)}" data-kind="task" data-origin="timed" style="--c:${c};${geo}" title="${esc(t.title)}">
+  return `<div class="blk${t.done ? " done" : ""}${t.tmp ? " tmp" : ""}${cls}${dim}${pk(t.id, null, "task")}" data-tid="${esc(t.id)}" data-kind="task" data-origin="timed" style="--c:${c};${geo}" title="${esc(t.title)}">
     <div class="r1"><span class="chk" data-chk="${esc(t.id)}"></span><span class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</span></div>
     ${showTm ? `<div class="tm">${tm}${stp}</div>` : ""}${stk}<span class="${rzc}" data-rz="${esc(t.id)}"></span></div>`;
 }
@@ -1791,8 +1793,8 @@ function openStack(key, x, y){
     const tm = `${toHM(it.s)}–${toHM(Math.min(1440, it.e))}`;
     if (it.type === "ev") return `<div class="pr" data-ev="${esc(it.ev.id)}"><span class="sw" style="--c:#8e8e93"></span><span class="tm">${tm}</span><span class="t">${esc(it.ev.title)}</span></div>`;
     const t = it.t, c = listColor(t.listId);
-    if (it.type === "blk") return `<div class="pr${it.b.done || t.done ? " done" : ""}" data-tid="${esc(t.id)}" data-bid="${esc(it.b.id)}" data-kind="block" data-origin="stack" style="--c:${c}"><span class="chk sq" data-bchk="${esc(t.id)}|${esc(it.b.id)}"></span><span class="tm">${tm}</span><span class="t">${esc(t.title)}</span></div>`;
-    return `<div class="pr${t.done ? " done" : ""}" data-tid="${esc(t.id)}" data-kind="task" data-origin="stack" style="--c:${c}"><span class="chk" data-chk="${esc(t.id)}"></span><span class="tm">${tm}</span><span class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</span></div>`;
+    if (it.type === "blk") return `<div class="pr${it.b.done || t.done ? " done" : ""}${pk(t.id, it.b.id, "block")}" data-tid="${esc(t.id)}" data-bid="${esc(it.b.id)}" data-kind="block" data-origin="stack" style="--c:${c}"><span class="chk sq" data-bchk="${esc(t.id)}|${esc(it.b.id)}"></span><span class="tm">${tm}</span><span class="t">${esc(t.title)}</span></div>`;
+    return `<div class="pr${t.done ? " done" : ""}${pk(t.id, null, "task")}" data-tid="${esc(t.id)}" data-kind="task" data-origin="stack" style="--c:${c}"><span class="chk" data-chk="${esc(t.id)}"></span><span class="tm">${tm}</span><span class="t">${t.important ? '<span class="star">★</span> ' : ""}${esc(t.title)}</span></div>`;
   }).join("");
   showPop(`<div class="ph"><span>${items.length} gleichzeitig</span><span class="sp"></span><button class="px" data-pa="close">✕</button></div>${rows}
     <div class="hint" style="margin-top:8px">Tippen öffnet Details. Ziehen verschiebt die Aufgabe an eine andere Zeit.</div>`, x, y, "pst");
@@ -1947,9 +1949,10 @@ function showPreview(tg){
   $("#sidebar").classList.toggle("tolist", !!tg && !!(tg.list || tg.pos || drag.origin === "side"));
   const sp = tg && tg.pos, li = $("#ldInd"), gh = $("#ghost");
   if (sp) Object.assign(li.style, { display:"block", left:sp.left + "px", width:sp.width + "px", top:(sp.lineY - 1) + "px" }); else li.style.display = "none";
-  const gt = sp ? sp.title : drag.t.title; if (gh.textContent !== gt) gh.textContent = gt;
+  const gt = drag.multi ? `${drag.multi.length} Aufgaben${sp && sp.word ? ` · ${sp.word}` : ""}` : sp ? sp.title : drag.t.title; if (gh.textContent !== gt) gh.textContent = gt;
   $$("#lists .lst.droplist").forEach(e => { if (!tg || e.dataset.lid !== tg.list) e.classList.remove("droplist"); });
   if (tg && tg.list){ const b = $(`#lists .lst[data-lid="${CSS.escape(tg.list)}"]`); if (b){ b.classList.add("droplist"); b.style.setProperty("--c", listColor(tg.list)); } }
+  if (drag.multi){ pv.style.display = "none"; if (tg && tg.zone !== "side") multiPreview(tg); else clearPvx(); return; }
   if (!tg || tg.zone === "side"){ pv.style.display = "none"; return; }
   const gr = $("#grid").getBoundingClientRect(), gut = GUT(), n = nDays(), w = (gr.width - gut)/n;
   pv.style.setProperty("--c", listColor(drag.t.listId));
@@ -1981,6 +1984,161 @@ setInterval(() => {
     if (drag.lastXY){ drag.tg = targetAt(...drag.lastXY); showPreview(drag.tg); }
   }
 }, 16);
+
+/* ================= Mehrfachauswahl: Strg (Mac: ⌘) + Klick, dann zusammen ziehen ================= */
+const PICK = new Map();   /* Schlüssel → { id, bid, kind } */
+const pickKey = (id, bid, kind) => kind === "block" ? `${id}|${bid}` : kind === "deadline" ? `${id}|dl` : id;
+const pk = (id, bid, kind) => PICK.has(pickKey(id, bid, kind)) ? " picked" : "";
+const pickOf = el => ({ id:el.dataset.tid, bid:el.dataset.bid || null, kind:el.dataset.kind || "task" });
+const pickK = o => pickKey(o.id, o.bid, o.kind);
+function markPicked(){ $$("[data-tid][data-kind]").forEach(e => e.classList.toggle("picked", PICK.has(pickK(pickOf(e))))); }
+function clearPicked(){ if (PICK.size){ PICK.clear(); markPicked(); } }
+function togglePicked(o){ const k = pickK(o); if (PICK.has(k)) PICK.delete(k); else PICK.set(k, o); markPicked(); }
+function pickPlace(o){
+  const t = S.tasks.get(o.id);
+  if (o.kind === "deadline") return t.due ? { kind:"allday", from:t.due, to:t.due } : null;
+  if (o.kind === "block") return blockPlace(t.sched.blocks.find(b => b.id === o.bid));
+  return normPlace(t);
+}
+/* Gültige Auswahl: in der Seitenleiste in Listen-Reihenfolge, im Kalender nach Zeit */
+function pickedItems(origin){
+  const ok = [...PICK.values()].filter(o => {
+    const t = S.tasks.get(o.id); if (!t || t.tmp) return false;
+    return o.kind === "task" || (isDL(t) && (o.kind === "deadline" || t.sched.blocks.some(b => b.id === o.bid)));
+  });
+  const row = new Map(); $$("#lists .it[data-tid]").forEach((e,i) => { if (!row.has(e.dataset.tid)) row.set(e.dataset.tid, i); });
+  const at = o => { const p = pickPlace(o); return p ? (p.date || p.from) + (p.kind === "timed" ? String(p.s).padStart(5, "0") : "") : "9"; };
+  const side = o => row.has(o.id) ? row.get(o.id) : 1e6;
+  return ok.sort((a,b) => origin === "side" ? side(a) - side(b) : at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : side(a) - side(b));
+}
+/* Wohin jede ausgewählte Aufgabe kommt. Im Kalender bleiben die Abstände zueinander gleich,
+   aus der Seitenleiste aufs Stundenraster kommen sie direkt hintereinander. */
+function multiPlan(d, tg){
+  const list = d.multi.map(o => {
+    const t = S.tasks.get(o.id), p = t && (o.kind !== "block" || (isDL(t) && t.sched.blocks.some(b => b.id === o.bid))) ? pickPlace(o) : null;
+    return { ...o, t, p, dur:p && p.kind === "timed" ? p.e - p.s : (o.kind === "block" || (t && isDL(t))) ? 60 : 30, ev:!!t && o.kind === "task" && !isDL(t) && isEvList(t.listId) };
+  }).filter(x => x.t && (x.p || x.kind === "task"));
+  const me = pickK({ id:d.t.id, bid:d.bid, kind:d.kind }), g = list.find(x => pickK(x) === me), gp = d.origin !== "side" && g ? g.p : null;
+  const allday = (x, from, to) => ({ ...x, kind2:"allday", from, to:to || from });
+  const shift = (x, n) => allday(x, addY(x.p.kind === "timed" ? x.p.date : x.p.from, n), addY(x.p.kind === "timed" ? x.p.date : x.p.to, n));
+  const timed = (x, date, start) => ({ ...x, kind2:"timed", date, start });
+  if (tg.zone === "timed"){
+    if (gp && gp.kind === "timed"){
+      const dd = diffD(gp.date, tg.date), tm = list.filter(x => x.p && x.p.kind === "timed");
+      const dm = clamp(tg.start - gp.s, -Math.min(...tm.map(x => x.p.s)), Math.max(0, 1440 - Math.max(...tm.map(x => x.p.s + x.dur))));
+      let next = Math.max(...tm.filter(x => x.p.date === gp.date).map(x => x.p.s + x.dur)) + dm;
+      return list.map(x => {
+        if (!x.p){ if (x.ev) return allday(x, tg.date); const s0 = Math.min(next, 1440 - x.dur); next = s0 + x.dur; return timed(x, tg.date, s0); }
+        return x.p.kind === "timed" ? timed(x, addY(x.p.date, dd), x.p.s + dm) : shift(x, dd);
+      });
+    }
+    const st = list.filter(x => !x.ev && x.kind !== "deadline"), total = st.reduce((a,x) => a + x.dur, 0);
+    let next = clamp(tg.start, 0, Math.max(0, 1440 - total));
+    return list.map(x => {
+      if (x.kind === "deadline" || x.ev) return allday(x, tg.date);
+      const s0 = Math.min(next, 1440 - x.dur); next = s0 + x.dur; return timed(x, tg.date, s0);
+    });
+  }
+  if (gp){
+    const n = gp.kind === "timed" ? diffD(gp.date, tg.date) : diffD(gp.from, tg.date) - Math.min(d.grabDays, d.span - 1);
+    return list.map(x => !x.p ? allday(x, tg.date) : x.p.kind === "timed" && gp.kind !== "timed" ? timed(x, addY(x.p.date, n), x.p.s) : shift(x, n));
+  }
+  return list.map(x => allday(x, tg.date, x.p && x.p.kind === "allday" && x.kind === "task" ? addY(tg.date, diffD(x.p.from, x.p.to)) : tg.date));
+}
+const clearPvx = () => $$(".pvx").forEach(e => e.remove());
+function multiPreview(tg){
+  clearPvx();
+  const gr = $("#grid").getBoundingClientRect(), adR = $("#allday").getBoundingClientRect(), gut = GUT(), ds = days(), w = (gr.width - gut)/ds.length, ad = {};
+  const box = (c, css, txt) => { const e = document.createElement("div"); e.className = "pvx"; e.style.setProperty("--c", c); Object.assign(e.style, { display:"block" }, css); e.textContent = txt; document.body.appendChild(e); };
+  multiPlan(drag, tg).forEach(x => {
+    if (x.kind2 === "allday"){ (ad[x.from] = ad[x.from] || []).push(x); return; }
+    const i = ds.indexOf(x.date); if (i < 0) return;
+    box(listColor(x.t.listId), { left:(gr.left + gut + i*w + 2) + "px", width:(w - 4) + "px", top:(gr.top + x.start/60*H()) + "px", height:Math.max(12, x.dur/60*H() - 2) + "px" }, `${toHM(x.start)} ${x.t.title}`);
+  });
+  Object.keys(ad).forEach(y => {
+    const i = ds.indexOf(y); if (i < 0) return;
+    box(listColor(ad[y][0].t.listId), { left:(gr.left + gut + i*w + 2) + "px", width:(w - 4) + "px", top:(adR.top + 2) + "px", height:Math.min(adR.height - 4, 60) + "px" }, ad[y].length > 1 ? `${ad[y].length} ganztägig` : "ganztägig");
+  });
+}
+function multiDrop(d, tg){
+  if (!tg){ render(); return; }
+  const ts = [...new Set(d.multi.filter(o => o.kind === "task").map(o => o.id))].map(id => S.tasks.get(id)).filter(Boolean);
+  if (tg.zone === "side"){
+    if (tg.pos) return moveMany(ts, tg.pos.list, tg.pos);
+    if (tg.list) return moveMany(ts, tg.list, null);
+    if (d.origin === "side"){ render(); return; }
+  }
+  const prev = new Map();
+  const put = (id, due, sched) => {
+    const t = S.tasks.get(id); if (!prev.has(id)) prev.set(id, { due:t.due, sched:clone(t.sched) });
+    setPlacement(id, due, sched, null, { noUndo:true });
+  };
+  let label;
+  if (tg.zone === "side"){
+    d.multi.forEach(o => {
+      const t = S.tasks.get(o.id); if (!t) return;
+      if (o.kind === "block"){ const sc = clone(t.sched); sc.blocks = sc.blocks.filter(b => b.id !== o.bid); put(o.id, t.due, sc); }
+      else if (o.kind === "task" && !isDL(t)) put(o.id, null, null);
+    });
+    label = `${d.multi.length} aus dem Kalender genommen`;
+  } else {
+    const plan = multiPlan(d, tg);
+    plan.forEach(x => {
+      const t = x.t, tm = x.kind2 === "timed";
+      if (x.kind === "deadline") return put(x.id, x.from, t.sched);
+      if (x.kind === "block" || isDL(t)){
+        const sc = clone(t.sched); let b = sc.blocks.find(q => q.id === x.bid);
+        if (!b){ b = { id:rid(), done:false }; sc.blocks.push(b); }
+        b.date = tm ? x.date : x.from; b.allday = !tm; b.start = tm ? toHM(x.start) : null; b.dur = x.p || tm ? (b.dur || x.dur) : 60;
+        return put(x.id, t.due, sc);
+      }
+      if (tm) put(x.id, x.date, { mode:"timed", start:toHM(x.start), dur:x.dur });
+      else put(x.id, x.to, x.to > x.from ? { mode:"allday", from:x.from } : null);
+    });
+    label = `${plan.length} Aufgaben verschoben`;
+  }
+  const ch = [...prev].filter(([id, o]) => { const t = S.tasks.get(id); return t.due !== o.due || !same(t.sched, o.sched); });
+  if (ch.length) pushUndo(label, () => ch.forEach(([id, o]) => setPlacement(id, o.due, o.sched, null, { noUndo:true })), true);
+}
+/* Mehrere Aufgaben in eine Liste bzw. an eine Stelle in der Seitenleiste ziehen */
+function moveMany(ts, to, pos){
+  if (!ts.length){ render(); return; }
+  const sel = new Set(ts.map(t => t.id)), cur = pos ? sideFlat(to) : null;
+  const items = ts.map(t => ({ id:t.id, from:t.listId, old:t.title, title:pos ? dropTitle(t, to, pos.word) : t.title }));
+  const prevOrd = {}; [to, ...items.map(x => x.from)].forEach(l => prevOrd[l] = clone(S.prefs.torder[l]));
+  const reset = () => Object.keys(prevOrd).forEach(l => setTOrder(l, clone(prevOrd[l])));
+  if (pos){
+    const ids = cur.filter(x => !sel.has(x)), i = ids.indexOf(pos.anchor);
+    ids.splice(i < 0 ? ids.length : i + (pos.after ? 1 : 0), 0, ...items.map(x => x.id));
+    if (same(ids, cur) && items.every(x => x.title === x.old)){ render(); return; }
+    setTOrder(to, ids.map(ordKey));
+  }
+  clearPicked();
+  const jobs = items.map(x => {
+    if (x.from === to){ renameTask(x.id, x.title, true); return Promise.resolve(x.id); }
+    const t = S.tasks.get(x.id); t.title = x.title;
+    return moveTask(x.id, to, true).then(nid => {
+      const y = S.tasks.get(nid || x.id);
+      if (!nid){ if (y) y.title = x.old; render(); return null; }
+      swapKey(to, x.id, nid);
+      if (y && x.title !== x.old){ y.title = x.old; renameTask(nid, x.title, true); }
+      return nid;
+    });
+  });
+  savePrefs(); render();
+  const done = Promise.all(jobs).then(r => { if (items.some(x => x.from !== to)){ savePrefs(); if (!drag && !rs) render(); } return r; });
+  const moved = items.some(x => x.from !== to), ren = items.some(x => x.title !== x.old);
+  pushUndo(moved ? `${items.length} Aufgaben nach „${listOf(to).name}“ verschoben` : ren ? `${items.length} Aufgaben umsortiert und umbenannt` : "Reihenfolge geändert", async () => {
+    const ids = await done; reset();
+    await Promise.all(items.map(async (x,i) => {
+      let id = ids[i]; if (!id) return;
+      if (x.from !== to){ id = await moveTask(id, x.from, true); if (!id) return; swapKey(x.from, x.id, id); }
+      renameTask(id, x.old, true);
+    }));
+    savePrefs(); render();
+  }, true);
+  return done;
+}
 
 function beginDrag(e, el){
   const t = S.tasks.get(el.dataset.tid); if (!t || t.tmp) return;
@@ -2016,12 +2174,17 @@ function beginDrag(e, el){
 }
 function startDrag(x, y){
   drag.started = true; drag.ax = x; drag.ay = y;
+  const me = { id:drag.t.id, bid:drag.bid, kind:drag.kind };
+  if (drag.ctrl) PICK.set(pickK(me), me); else if (!PICK.has(pickK(me))) PICK.clear();
+  markPicked();
+  if (PICK.size > 1){ const m = pickedItems(drag.origin); if (m.length > 1) drag.multi = m; }
   if (drag.pointerType === "mouse") drag.moved = true;
   if (popEl && popEl.contains(drag.el)){ popEl.style.visibility = "hidden"; popEl.style.pointerEvents = "none"; }
   else closePop();
   document.body.classList.add("dragging");
   if (drag.origin === "side" && drag.el) drag.el.classList.add("ldrag");
-  const gh = $("#ghost"); gh.textContent = drag.t.title; gh.style.setProperty("--c", listColor(drag.t.listId)); gh.style.display = "block";
+  if (drag.origin === "side" && drag.multi) $$("#lists .it.picked").forEach(e => e.classList.add("ldrag"));
+  const gh = $("#ghost"); gh.textContent = drag.multi ? `${drag.multi.length} Aufgaben` : drag.t.title; gh.style.setProperty("--c", listColor(drag.t.listId)); gh.style.display = "block";
   moveGhost(x, y);
 }
 function moveGhost(x, y){
@@ -2031,6 +2194,7 @@ function moveGhost(x, y){
 function endDrag(){
   if (popEl && popEl.style.visibility === "hidden") closePop();
   document.body.classList.remove("dragging");
+  clearPvx();
   $("#ghost").style.display = "none"; $("#preview").style.display = "none"; $("#sidebar").classList.remove("drop", "tolist");
   $$("#lists .lst.droplist").forEach(e => e.classList.remove("droplist"));
   $$("#lists .it.ldrag").forEach(e => e.classList.remove("ldrag"));
@@ -2038,6 +2202,7 @@ function endDrag(){
   autoScroll = autoSide = 0;
 }
 function applyDrop(d, tg){
+  if (d.multi) return multiDrop(d, tg);
   const t = S.tasks.get(d.t.id);
   if (!t || !tg){ render(); return; }
   if (d.kind === "task" && tg.zone === "side" && tg.pos) return sideDrop(t, tg.pos);
@@ -2075,6 +2240,10 @@ document.addEventListener("pointerdown", e => {
   if (popEl && !inPop && !tgt.closest("#lateBtn")){ closePop(); closedPop = true; S.popTapClose = Date.now(); }
   if (S.lastPointer === "mouse" && e.button !== 0) return;
   if (tgt.closest("#overlay,#toast,#fab")) return;
+  if (S.lastPointer === "mouse" && (e.ctrlKey || e.metaKey)){
+    const el = tgt.closest("[data-tid][data-kind]");
+    if (el){ beginDrag(e, el); if (drag) drag.ctrl = true; return; }
+  }
   const lg = !inPop && tgt.closest("[data-lgrip]");
   if (lg){ e.preventDefault(); ld = { id:lg.dataset.lgrip, x0:e.clientX, y0:e.clientY, started:false }; return; }
   const gsp = !inPop && S.lastPointer === "mouse" && tgt.closest("[data-gs]");
@@ -2112,6 +2281,7 @@ document.addEventListener("pointerdown", e => {
   if (item){ beginDrag(e, item); return; }
   const evEl = tgt.closest("[data-ev]");
   if (evEl){ evPress = { id:evEl.dataset.ev, x0:e.clientX, y0:e.clientY }; return; }
+  if (PICK.size){ clearPicked(); return; }
   if (closedPop) return;
   if (tgt.closest(".col")) press = { x0:e.clientX, y0:e.clientY, zone:"timed" };
   else if (tgt.closest("#allday")) press = { x0:e.clientX, y0:e.clientY, zone:"allday" };
@@ -2212,6 +2382,8 @@ window.addEventListener("pointerup", e => {
   if (!drag) return;
   const d = drag; drag = null; clearTimeout(d.timer);
   if (d.el) d.el.classList.remove("lifted");
+  if (!d.started && d.ctrl){ togglePicked({ id:d.t.id, bid:d.bid, kind:d.kind }); return; }
+  if (!d.started) clearPicked();
   if (!d.started){ openDetails(d.t.id, d.bid, e.clientX + 10, e.clientY + 10); return; }
   endDrag();
   if (!d.moved){ render(); openDetails(d.t.id, d.bid, e.clientX + 10, e.clientY + 10); return; }
@@ -2229,6 +2401,7 @@ document.addEventListener("contextmenu", e => { if (e.target.closest("[data-tid]
 document.addEventListener("click", e => {
   const tg = e.target;
   if (suppressClick){ suppressClick = false; return; }
+  if ((e.ctrlKey || e.metaKey) && S.lastPointer === "mouse" && tg.closest("[data-tid][data-kind]")) return;   /* Strg+Klick wählt nur aus */
   const mt = tg.closest("[data-mtid]");
   if (mt && !(isNarrow() && mt.closest(".mcell"))){ e.stopPropagation(); openDetails(mt.dataset.mtid, null, e.clientX + 10, e.clientY + 10); return; }
   const mev = tg.closest("[data-mev]");
@@ -2277,7 +2450,7 @@ document.addEventListener("keydown", e => {
     case "7": case "w": case "W": setView("week"); break;
     case "m": case "M": setView("month"); break;
     case "/": e.preventDefault(); openSearch(); break;
-    case "Escape": closePop(); closeSearch(); break;
+    case "Escape": if (PICK.size && !popEl){ clearPicked(); break; } closePop(); closeSearch(); break;
   }
 });
 
@@ -2387,6 +2560,7 @@ function showHelp(){
       <li>Klick in einen leeren Slot legt eine Aufgabe an. Klick auf eine Aufgabe öffnet Details, Schritte, Stern und Deadline.</li>
       <li>Zurück in die Seitenleiste ziehen nimmt sie aus dem Kalender.</li>
       <li>Auf eine andere Liste in der Seitenleiste ziehen verschiebt sie in diese Liste. Am Handy wechselst du die Liste oben im Aufgabenfenster.</li>
+      <li>Strg (Mac: ⌘) gedrückt halten und Aufgaben anklicken wählt mehrere aus, dann zusammen ziehen. Esc hebt die Auswahl auf.</li>
       <li>Strg+Z oder ⌘+Z macht die letzte Änderung rückgängig.</li>
       <li>Tasten: ← → blättern, T heute, 1, 2, 3 und 7 für die Ansicht, / für die Suche.</li>
     </ul>
